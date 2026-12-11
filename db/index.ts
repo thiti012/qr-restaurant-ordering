@@ -1,12 +1,15 @@
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
 import { loadEnvFileIfPresent } from "./env";
 
 loadEnvFileIfPresent();
 
+export type Database = NodePgDatabase<typeof schema>;
+
 const globalForDb = globalThis as unknown as {
   __pgPool?: Pool;
+  __drizzleDb?: Database;
 };
 
 function createPool(): Pool {
@@ -29,11 +32,32 @@ function createPool(): Pool {
   });
 }
 
-export const pool = globalForDb.__pgPool ?? createPool();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__pgPool = pool;
+export function getPool(): Pool {
+  if (!globalForDb.__pgPool) {
+    globalForDb.__pgPool = createPool();
+  }
+  return globalForDb.__pgPool;
 }
 
-export const db = drizzle(pool, { schema });
-export type Database = typeof db;
+export function getDb(): Database {
+  if (!globalForDb.__drizzleDb) {
+    globalForDb.__drizzleDb = drizzle(getPool(), { schema });
+  }
+  return globalForDb.__drizzleDb;
+}
+
+export const pool = new Proxy({} as Pool, {
+  get(_target, prop) {
+    const real = getPool();
+    const val = Reflect.get(real, prop, real);
+    return typeof val === "function" ? val.bind(real) : val;
+  },
+});
+
+export const db = new Proxy({} as Database, {
+  get(_target, prop) {
+    const real = getDb();
+    const val = Reflect.get(real, prop, real);
+    return typeof val === "function" ? val.bind(real) : val;
+  },
+});

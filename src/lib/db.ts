@@ -1,2 +1,2 @@
-export { db, pool, type Database } from "../../db";
+export { db, pool, normalizeDatabaseUrl, type Database } from "../../db";
 export * from "../../db/schema";

@@ -1,0 +1,400 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check, Flame, Minus, Plus, Sparkles, Utensils } from "lucide-react";
+import type { PublicMenuItemDTO, PublicOptionDTO } from "@/lib/menu-queries";
+import { calculateLineTotal, formatBaht } from "@/lib/pricing";
+import type { CartSelectedOption } from "@/lib/cart";
+import { useCart } from "@/store/cart-context";
+
+const QUICK_SPECIAL_CHIPS = [
+  "ไม่ใส่ผัก",
+  "แยกน้ำแกง",
+  "ไม่ใส่พริก",
+  "เพิ่มเส้น",
+];
+
+function getOptionBadgeLabel(option: PublicOptionDTO): string {
+  if (option.isRequired) {
+    return "จำเป็นต้องเลือก";
+  }
+  if (option.selectionType === "multiple") {
+    return option.maxSelect > 1
+      ? `เลือกได้สูงสุด ${option.maxSelect} อย่าง`
+      : "เลือกเพิ่มเติมได้";
+  }
+  return "ไม่บังคับ";
+}
+
+function getOptionIcon(optionType: PublicOptionDTO["optionType"]) {
+  if (optionType === "spice") return <Flame className="h-4 w-4 text-[#c84b31]" />;
+  if (optionType === "addon")
+    return <Sparkles className="h-4 w-4 text-[#d9822b]" />;
+  return <Utensils className="h-4 w-4 text-[#2e6f40]" />;
+}
+
+export function FoodCustomizer({
+  slug,
+  item,
+  categoryName,
+  currencySymbol = "฿",
+}: {
+  slug: string;
+  item: PublicMenuItemDTO;
+  categoryName?: string | null;
+  currencySymbol?: string;
+}) {
+  const router = useRouter();
+  const { addItem } = useCart();
+
+  // Initialize default selections for each option group
+  const [selectedMap, setSelectedMap] = useState<Record<string, string[]>>(() => {
+    const initial: Record<string, string[]> = {};
+    for (const opt of item.options) {
+      const defaults = opt.values.filter((v) => v.isDefault).map((v) => v.id);
+      if (defaults.length > 0) {
+        initial[opt.id] =
+          opt.selectionType === "single" ? [defaults[0]] : defaults;
+      } else if (opt.isRequired && opt.selectionType === "single" && opt.values[0]) {
+        initial[opt.id] = [opt.values[0].id];
+      } else {
+        initial[opt.id] = [];
+      }
+    }
+    return initial;
+  });
+
+  const [specialInstructions, setSpecialInstructions] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [addedFeedback, setAddedFeedback] = useState(false);
+
+  const selectedOptionDetails = useMemo<CartSelectedOption[]>(() => {
+    const list: CartSelectedOption[] = [];
+    for (const opt of item.options) {
+      const ids = selectedMap[opt.id] ?? [];
+      for (const id of ids) {
+        const val = opt.values.find((v) => v.id === id);
+        if (val) {
+          list.push({
+            optionId: opt.id,
+            optionName: opt.name,
+            optionType: opt.optionType,
+            optionValueId: val.id,
+            valueName: val.name,
+            priceDelta: val.priceDelta,
+          });
+        }
+      }
+    }
+    return list;
+  }, [item.options, selectedMap]);
+
+  const pricing = useMemo(() => {
+    return calculateLineTotal(
+      item.basePrice,
+      selectedOptionDetails.map((o) => o.priceDelta),
+      quantity,
+    );
+  }, [item.basePrice, selectedOptionDetails, quantity]);
+
+  const toggleOptionValue = (option: PublicOptionDTO, valueId: string) => {
+    setValidationError(null);
+    setSelectedMap((prev) => {
+      const current = prev[option.id] ?? [];
+      if (option.selectionType === "single") {
+        // If not required and already selected, allow unselecting
+        if (!option.isRequired && current[0] === valueId) {
+          return { ...prev, [option.id]: [] };
+        }
+        return { ...prev, [option.id]: [valueId] };
+      }
+
+      // Multiple selection
+      if (current.includes(valueId)) {
+        return {
+          ...prev,
+          [option.id]: current.filter((id) => id !== valueId),
+        };
+      }
+      if (option.maxSelect > 0 && current.length >= option.maxSelect) {
+        setValidationError(
+          `หัวข้อ "${option.name}" เลือกได้สูงสุด ${option.maxSelect} รายการ`,
+        );
+        return prev;
+      }
+      return { ...prev, [option.id]: [...current, valueId] };
+    });
+  };
+
+  const toggleQuickChip = (chip: string) => {
+    setSpecialInstructions((prev) => {
+      const parts = prev
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.includes(chip)) {
+        return parts.filter((p) => p !== chip).join(", ");
+      }
+      return [...parts, chip].join(", ");
+    });
+  };
+
+  const handleAddToCart = () => {
+    if (!item.isAvailable) {
+      setValidationError("ขออภัย รายการนี้หมดชั่วคราว");
+      return;
+    }
+
+    for (const opt of item.options) {
+      const pickedCount = (selectedMap[opt.id] ?? []).length;
+      const requiredMin = opt.isRequired ? Math.max(1, opt.minSelect) : opt.minSelect;
+      if (pickedCount < requiredMin) {
+        setValidationError(
+          `กรุณาเลือก "${opt.name}" อย่างน้อย ${requiredMin} รายการ`,
+        );
+        return;
+      }
+      if (pickedCount > opt.maxSelect) {
+        setValidationError(
+          `"${opt.name}" เลือกได้สูงสุด ${opt.maxSelect} รายการ`,
+        );
+        return;
+      }
+    }
+
+    addItem({
+      menuItemId: item.id,
+      itemName: item.name,
+      imageUrl: item.imageUrl,
+      basePrice: item.basePrice,
+      quantity,
+      selectedOptions: selectedOptionDetails,
+      specialInstructions,
+    });
+
+    setAddedFeedback(true);
+    setTimeout(() => {
+      router.push(`/r/${slug}`);
+    }, 350);
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl pb-36">
+      {/* Large Food Hero Image */}
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f3ece1] sm:mt-4 sm:rounded-3xl">
+        {item.imageUrl ? (
+          <img
+            src={item.imageUrl}
+            alt={item.name}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center text-sm text-[#685d54]">
+            ไม่มีรูปภาพ
+          </div>
+        )}
+        {!item.isAvailable && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#1f1a17]/55">
+            <span className="rounded-full bg-white px-5 py-2 text-sm font-bold text-[#1f1a17]">
+              เมนูนี้หมดชั่วคราว
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Item Info */}
+      <div className="px-4 pt-4">
+        <div className="rounded-2xl border border-[#e8ded1] bg-white p-4 shadow-[0_2px_10px_rgba(31,26,23,0.03)]">
+          {categoryName && (
+            <span className="inline-block rounded-full bg-[#f3ece1] px-3 py-1 text-[11px] font-semibold text-[#685d54]">
+              {categoryName}
+            </span>
+          )}
+          <div className="mt-2 flex items-start justify-between gap-3">
+            <h2 className="text-xl font-bold leading-snug text-[#1f1a17]">
+              {item.name}
+            </h2>
+            <span className="shrink-0 text-xl font-bold text-[#c84b31] tabular-nums">
+              {formatBaht(item.basePrice, currencySymbol)}
+            </span>
+          </div>
+          {item.description && (
+            <p className="mt-2 text-sm leading-relaxed text-[#685d54]">
+              {item.description}
+            </p>
+          )}
+        </div>
+
+        {/* Customization Groups */}
+        <div className="mt-4 space-y-4">
+          {item.options.map((opt) => {
+            const selectedIds = selectedMap[opt.id] ?? [];
+            return (
+              <section
+                key={opt.id}
+                className="rounded-2xl border border-[#e8ded1] bg-white p-4 shadow-[0_2px_10px_rgba(31,26,23,0.03)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {getOptionIcon(opt.optionType)}
+                    <h3 className="text-base font-bold text-[#1f1a17]">
+                      {opt.name}
+                    </h3>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      opt.isRequired
+                        ? "bg-[#c84b31]/10 text-[#c84b31]"
+                        : "bg-[#f3ece1] text-[#685d54]"
+                    }`}
+                  >
+                    {getOptionBadgeLabel(opt)}
+                  </span>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {opt.values.map((val) => {
+                    const isSelected = selectedIds.includes(val.id);
+                    return (
+                      <button
+                        key={val.id}
+                        type="button"
+                        onClick={() => toggleOptionValue(opt, val.id)}
+                        className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left transition ${
+                          isSelected
+                            ? "border-[#c84b31] bg-[#c84b31]/5"
+                            : "border-[#e8ded1] bg-[#faf7f2]/60 hover:bg-[#f3ece1]/60"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center border transition ${
+                              opt.selectionType === "single"
+                                ? "rounded-full"
+                                : "rounded-md"
+                            } ${
+                              isSelected
+                                ? "border-[#c84b31] bg-[#c84b31] text-white"
+                                : "border-[#685d54]/40 bg-white"
+                            }`}
+                          >
+                            {isSelected && <Check className="h-3.5 w-3.5" />}
+                          </span>
+                          <span className="text-sm font-medium text-[#1f1a17]">
+                            {val.name}
+                          </span>
+                        </div>
+
+                        <span className="text-sm font-semibold text-[#685d54] tabular-nums">
+                          {val.priceDelta > 0
+                            ? `+${formatBaht(val.priceDelta, currencySymbol)}`
+                            : "ฟรี"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+
+          {/* Special Instructions */}
+          <section className="rounded-2xl border border-[#e8ded1] bg-white p-4 shadow-[0_2px_10px_rgba(31,26,23,0.03)]">
+            <h3 className="text-base font-bold text-[#1f1a17]">
+              คำขอพิเศษ / หมายเหตุเพิ่มเติม
+            </h3>
+            <p className="mt-0.5 text-xs text-[#685d54]">
+              เลือกข้อความด่วนหรือพิมพ์ระบุความต้องการเพิ่มเติมถึงครัว
+            </p>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              {QUICK_SPECIAL_CHIPS.map((chip) => {
+                const active = specialInstructions
+                  .split(",")
+                  .map((s) => s.trim())
+                  .includes(chip);
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => toggleQuickChip(chip)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                      active
+                        ? "bg-[#c84b31] text-white"
+                        : "border border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17] hover:bg-[#f3ece1]"
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+
+            <textarea
+              rows={3}
+              value={specialInstructions}
+              onChange={(e) => setSpecialInstructions(e.target.value)}
+              maxLength={300}
+              placeholder="เช่น ไม่ใส่ผัก, แยกน้ำแกง, ไม่ใส่พริก, เพิ่มเส้น..."
+              className="mt-3 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3.5 py-2.5 text-sm text-[#1f1a17] placeholder:text-[#685d54]/60 focus:border-[#c84b31] focus:bg-white focus:outline-none"
+            />
+          </section>
+        </div>
+
+        {validationError && (
+          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700">
+            {validationError}
+          </div>
+        )}
+      </div>
+
+      {/* Sticky Bottom Add-to-Cart Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e8ded1] bg-white/95 px-4 py-3 backdrop-blur-md">
+        <div className="mx-auto flex max-w-2xl items-center gap-3">
+          <div className="flex items-center rounded-xl border border-[#e8ded1] bg-[#faf7f2] p-1">
+            <button
+              type="button"
+              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1f1a17] transition hover:bg-white"
+              aria-label="ลดจำนวน"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <span className="w-8 text-center text-base font-bold tabular-nums">
+              {quantity}
+            </span>
+            <button
+              type="button"
+              onClick={() => setQuantity((q) => Math.min(99, q + 1))}
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1f1a17] transition hover:bg-white"
+              aria-label="เพิ่มจำนวน"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            id="add-to-cart-button"
+            disabled={!item.isAvailable || addedFeedback}
+            onClick={handleAddToCart}
+            className="flex h-12 flex-1 items-center justify-between rounded-xl bg-[#c84b31] px-4 text-sm font-bold text-white shadow-md transition hover:bg-[#ad3c24] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <span>
+              {!item.isAvailable
+                ? "หมดชั่วคราว"
+                : addedFeedback
+                  ? "เพิ่มลงตะกร้าแล้ว ✓"
+                  : "เพิ่มลงตะกร้า"}
+            </span>
+            <span className="text-base tabular-nums">
+              {formatBaht(pricing.lineTotal, currencySymbol)}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

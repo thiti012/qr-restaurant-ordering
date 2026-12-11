@@ -1,0 +1,169 @@
+import { eq } from "drizzle-orm";
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth";
+import { encryptSecret } from "@/lib/crypto";
+import { db, restaurants, restaurantSettings } from "@/lib/db";
+import { settingsUpdateSchema } from "@/lib/validators/admin";
+
+export const dynamic = "force-dynamic";
+
+async function loadSettingsPayload(restaurantId: string) {
+  const [restaurant] = await db
+    .select()
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+
+  if (!restaurant) return null;
+
+  let [settings] = await db
+    .select()
+    .from(restaurantSettings)
+    .where(eq(restaurantSettings.restaurantId, restaurantId))
+    .limit(1);
+
+  if (!settings) {
+    [settings] = await db
+      .insert(restaurantSettings)
+      .values({
+        restaurantId,
+        lineEnabled: false,
+        ttsEnabledDefault: true,
+        currencySymbol: "฿",
+        qrBaseUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+        defaultTablesCount: 10,
+      })
+      .returning();
+  }
+
+  return {
+    restaurant: {
+      id: restaurant.id,
+      slug: restaurant.slug,
+      name: restaurant.name,
+      description: restaurant.description,
+      logoUrl: restaurant.logoUrl,
+      phone: restaurant.phone,
+      address: restaurant.address,
+    },
+    settings: {
+      lineEnabled: settings.lineEnabled,
+      lineTargetId: settings.lineTargetId ?? "",
+      hasLineToken: Boolean(
+        settings.lineChannelAccessTokenEncrypted ||
+          process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim(),
+      ),
+      hasSavedDbLineToken: Boolean(settings.lineChannelAccessTokenEncrypted),
+      ttsEnabledDefault: settings.ttsEnabledDefault,
+      currencySymbol: settings.currencySymbol,
+      qrBaseUrl:
+        settings.qrBaseUrl ??
+        process.env.NEXT_PUBLIC_APP_URL ??
+        "http://localhost:3000",
+      defaultTablesCount: settings.defaultTablesCount,
+      updatedAt: settings.updatedAt.toISOString(),
+    },
+  };
+}
+
+export async function GET(request: NextRequest) {
+  const auth = await requireAdmin(request, ["owner", "manager"]);
+  if (!auth.ok) return auth.response;
+
+  const payload = await loadSettingsPayload(auth.admin.restaurant.id);
+  if (!payload) {
+    return NextResponse.json({ error: "ไม่พบข้อมูลร้านอาหาร" }, { status: 404 });
+  }
+  return NextResponse.json(payload, { status: 200 });
+}
+
+export async function PUT(request: NextRequest) {
+  const auth = await requireAdmin(request, ["owner"]);
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "รูปแบบข้อมูลไม่ถูกต้อง" },
+      { status: 400 },
+    );
+  }
+
+  const parsed = settingsUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "ข้อมูลตั้งค่าไม่ถูกต้อง" },
+      { status: 400 },
+    );
+  }
+
+  const restaurantId = auth.admin.restaurant.id;
+  const data = parsed.data;
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(restaurants)
+      .set({
+        name: data.name,
+        description: data.description ?? null,
+        logoUrl: data.logoUrl || null,
+        phone: data.phone ?? null,
+        address: data.address ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(restaurants.id, restaurantId));
+
+    const [existingSettings] = await tx
+      .select()
+      .from(restaurantSettings)
+      .where(eq(restaurantSettings.restaurantId, restaurantId))
+      .limit(1);
+
+    let nextEncryptedToken =
+      existingSettings?.lineChannelAccessTokenEncrypted ?? null;
+    if (data.clearLineToken) {
+      nextEncryptedToken = null;
+    } else if (
+      data.lineChannelAccessToken &&
+      data.lineChannelAccessToken.trim().length > 0
+    ) {
+      nextEncryptedToken = encryptSecret(data.lineChannelAccessToken.trim());
+    }
+
+    const cleanedBaseUrl = data.qrBaseUrl
+      ? data.qrBaseUrl.replace(/\/+$/, "")
+      : null;
+
+    if (existingSettings) {
+      await tx
+        .update(restaurantSettings)
+        .set({
+          lineEnabled: data.lineEnabled,
+          lineTargetId: data.lineTargetId?.trim() || null,
+          lineChannelAccessTokenEncrypted: nextEncryptedToken,
+          ttsEnabledDefault: data.ttsEnabledDefault,
+          currencySymbol: data.currencySymbol,
+          qrBaseUrl: cleanedBaseUrl,
+          defaultTablesCount: data.defaultTablesCount,
+          updatedAt: new Date(),
+        })
+        .where(eq(restaurantSettings.restaurantId, restaurantId));
+    } else {
+      await tx.insert(restaurantSettings).values({
+        restaurantId,
+        lineEnabled: data.lineEnabled,
+        lineTargetId: data.lineTargetId?.trim() || null,
+        lineChannelAccessTokenEncrypted: nextEncryptedToken,
+        ttsEnabledDefault: data.ttsEnabledDefault,
+        currencySymbol: data.currencySymbol,
+        qrBaseUrl: cleanedBaseUrl,
+        defaultTablesCount: data.defaultTablesCount,
+      });
+    }
+  });
+
+  const payload = await loadSettingsPayload(restaurantId);
+  return NextResponse.json(payload, { status: 200 });
+}

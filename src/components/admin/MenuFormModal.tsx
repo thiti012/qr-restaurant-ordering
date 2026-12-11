@@ -1,0 +1,321 @@
+"use client";
+
+import { useState } from "react";
+import { Upload, X } from "lucide-react";
+import {
+  OptionGroupEditor,
+  type EditableOptionGroup,
+} from "./OptionGroupEditor";
+
+export interface AdminCategoryItem {
+  id: string;
+  name: string;
+  description: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  itemCount?: number;
+}
+
+export interface AdminMenuItem {
+  id: string;
+  categoryId: string;
+  categoryName: string | null;
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
+  basePrice: number;
+  isAvailable: boolean;
+  sortOrder: number;
+  options: EditableOptionGroup[];
+}
+
+export function MenuFormModal({
+  categories,
+  initialItem,
+  onClose,
+  onSaved,
+}: {
+  categories: AdminCategoryItem[];
+  initialItem: AdminMenuItem | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(initialItem?.name ?? "");
+  const [categoryId, setCategoryId] = useState(
+    initialItem?.categoryId ?? categories[0]?.id ?? "",
+  );
+  const [description, setDescription] = useState(
+    initialItem?.description ?? "",
+  );
+  const [imageUrl, setImageUrl] = useState(initialItem?.imageUrl ?? "");
+  const [basePrice, setBasePrice] = useState(
+    initialItem ? String(initialItem.basePrice) : "60",
+  );
+  const [sortOrder, setSortOrder] = useState(
+    initialItem ? String(initialItem.sortOrder) : "0",
+  );
+  const [isAvailable, setIsAvailable] = useState(
+    initialItem?.isAvailable ?? true,
+  );
+  const [options, setOptions] = useState<EditableOptionGroup[]>(
+    initialItem?.options ?? [],
+  );
+
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("folder", "menu");
+
+      const res = await fetch("/api/admin/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "อัปโหลดรูปไม่สำเร็จ");
+      } else {
+        setImageUrl(data.url);
+      }
+    } catch {
+      setError("เกิดข้อผิดพลาดระหว่างอัปโหลดรูปภาพ");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+
+    try {
+      const payload = {
+        categoryId,
+        name: name.trim(),
+        description: description.trim() || null,
+        imageUrl: imageUrl.trim() || null,
+        basePrice: Number(basePrice) || 0,
+        sortOrder: Number.parseInt(sortOrder, 10) || 0,
+        isAvailable,
+        options: options.map((opt, idx) => ({
+          ...opt,
+          sortOrder: idx + 1,
+          values: opt.values.map((val, vIdx) => ({
+            ...val,
+            sortOrder: vIdx + 1,
+          })),
+        })),
+      };
+
+      const url = initialItem
+        ? `/api/admin/menu-items/${initialItem.id}`
+        : "/api/admin/menu-items";
+      const method = initialItem ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "บันทึกข้อมูลเมนูไม่สำเร็จ");
+        setSaving(false);
+        return;
+      }
+
+      onSaved();
+    } catch {
+      setError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-[#e8ded1] bg-white p-6 shadow-xl">
+        <div className="flex items-center justify-between border-b border-[#e8ded1] pb-3">
+          <h2 className="text-lg font-bold text-[#1f1a17]">
+            {initialItem ? `แก้ไขเมนู: ${initialItem.name}` : "เพิ่มเมนูอาหารใหม่"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full p-1.5 text-[#685d54] hover:bg-[#f3ece1]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                ชื่ออาหาร *
+              </label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="เช่น ขนมจีนน้ำเงี้ยว"
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                หมวดหมู่ *
+              </label>
+              <select
+                required
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+              >
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#1f1a17]">
+              รายละเอียดอาหาร
+            </label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="คำอธิบายส่วนประกอบหรือจุดเด่นของเมนู"
+              className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                ราคาเริ่มต้น (บาท) *
+              </label>
+              <input
+                type="number"
+                required
+                min={0}
+                step="1"
+                value={basePrice}
+                onChange={(e) => setBasePrice(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                ลำดับการแสดง
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm tabular-nums"
+              />
+            </div>
+
+            <div className="flex items-end pb-2">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#1f1a17]">
+                <input
+                  type="checkbox"
+                  checked={isAvailable}
+                  onChange={(e) => setIsAvailable(e.target.checked)}
+                />
+                พร้อมขาย (Available)
+              </label>
+            </div>
+          </div>
+
+          {/* Image Upload & Preview */}
+          <div className="rounded-xl border border-[#e8ded1] bg-[#faf7f2]/70 p-3.5">
+            <label className="block text-xs font-bold text-[#1f1a17]">
+              รูปภาพอาหาร
+            </label>
+            <div className="mt-2 flex flex-wrap items-center gap-4">
+              {imageUrl ? (
+                <img
+                  src={imageUrl}
+                  alt="Preview"
+                  className="h-20 w-24 rounded-xl border border-[#e8ded1] object-cover bg-white"
+                />
+              ) : (
+                <div className="flex h-20 w-24 items-center justify-center rounded-xl border border-dashed border-[#e8ded1] bg-white text-[11px] text-[#685d54]">
+                  ไม่มีรูป
+                </div>
+              )}
+
+              <div className="flex-1 space-y-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#e8ded1] bg-white px-3.5 py-2 text-xs font-bold text-[#1f1a17] hover:bg-[#f3ece1]">
+                  <Upload className="h-3.5 w-3.5 text-[#c84b31]" />
+                  {uploading ? "กำลังอัปโหลด..." : "อัปโหลดรูปภาพ (JPG/PNG/WebP)"}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleFileUpload}
+                    disabled={uploading}
+                    className="hidden"
+                  />
+                </label>
+
+                <input
+                  type="text"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  placeholder="หรือวาง URL รูปภาพ เช่น /images/menu/nam-ngiao.jpg"
+                  className="h-9 w-full rounded-lg border border-[#e8ded1] bg-white px-3 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Option Groups */}
+          <OptionGroupEditor options={options} onChange={setOptions} />
+
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+              {error}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 border-t border-[#e8ded1] pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-[#e8ded1] bg-white px-4 py-2.5 text-xs font-bold text-[#685d54] hover:bg-[#f3ece1]"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="submit"
+              disabled={saving || uploading}
+              className="rounded-xl bg-[#c84b31] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#ad3c24] disabled:opacity-60"
+            >
+              {saving ? "กำลังบันทึก..." : "บันทึกเมนูอาหาร"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

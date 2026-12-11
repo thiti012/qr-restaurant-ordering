@@ -1,0 +1,381 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RefreshCw, RotateCw, Search } from "lucide-react";
+import {
+  LINE_NOTIFY_STATUS_META,
+  ORDER_STATUS_META,
+  ORDER_STATUSES,
+  type OrderStatus,
+} from "@/lib/order-status";
+import type { OrderDTO } from "@/lib/order-types";
+import { formatBaht } from "@/lib/pricing";
+import { formatThaiDateTime, getBangkokDateString } from "@/lib/time";
+import { TTSAnnouncer } from "@/components/admin/TTSAnnouncer";
+
+const STATUS_TABS: Array<{ key: "all" | OrderStatus; label: string }> = [
+  { key: "all", label: "ทั้งหมด" },
+  { key: "pending", label: "รอรับออเดอร์" },
+  { key: "accepted", label: "รับแล้ว" },
+  { key: "preparing", label: "กำลังปรุง" },
+  { key: "ready", label: "พร้อมเสิร์ฟ" },
+  { key: "completed", label: "เสร็จสิ้น" },
+  { key: "cancelled", label: "ยกเลิก" },
+];
+
+export default function AdminOrdersPage() {
+  const [orders, setOrders] = useState<OrderDTO[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
+  const [dateFilter, setDateFilter] = useState<string>(() =>
+    getBangkokDateString(),
+  );
+  const [search, setSearch] = useState("");
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+  const onNewOrdersCallbacksRef = useRef<((orders: OrderDTO[]) => void) | null>(
+    null,
+  );
+
+  // Placeholder event dispatch so Phase 6 TTSAnnouncer can listen cleanly via custom event
+  const notifyNewPendingOrders = useCallback((freshOrders: OrderDTO[]) => {
+    if (typeof window === "undefined") return;
+    if (seenOrderIdsRef.current === null) {
+      seenOrderIdsRef.current = new Set(freshOrders.map((o) => o.id));
+      return;
+    }
+    const newlyArrived = freshOrders.filter(
+      (o) => o.status === "pending" && !seenOrderIdsRef.current!.has(o.id),
+    );
+    for (const o of freshOrders) {
+      seenOrderIdsRef.current.add(o.id);
+    }
+    if (newlyArrived.length > 0) {
+      window.dispatchEvent(
+        new CustomEvent("admin-new-orders", { detail: newlyArrived }),
+      );
+      onNewOrdersCallbacksRef.current?.(newlyArrived);
+    }
+  }, []);
+
+  const loadOrders = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (dateFilter) params.set("date", dateFilter);
+    if (search.trim()) params.set("search", search.trim());
+
+    try {
+      const res = await fetch(`/api/admin/orders?${params.toString()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list: OrderDTO[] = data.orders ?? [];
+      setOrders(list);
+      notifyNewPendingOrders(list);
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter, dateFilter, search, notifyNewPendingOrders]);
+
+  useEffect(() => {
+    loadOrders();
+  }, [loadOrders]);
+
+  useEffect(() => {
+    const timer = setInterval(loadOrders, 5000);
+    return () => clearInterval(timer);
+  }, [loadOrders]);
+
+  const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+    setBusyOrderId(orderId);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        await loadOrders();
+      }
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleRetryLine = async (orderId: string) => {
+    setBusyOrderId(orderId);
+    try {
+      await fetch(`/api/admin/orders/${orderId}/retry-line`, {
+        method: "POST",
+      });
+      await loadOrders();
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#1f1a17]">
+            จัดการออเดอร์และประวัติ
+          </h1>
+          <p className="text-xs text-[#685d54]">
+            อัปเดตออเดอร์ใหม่อัตโนมัติทุก 5 วินาที พร้อมรายละเอียดการปรับแต่งครบถ้วน
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <TTSAnnouncer />
+          <button
+            type="button"
+            onClick={loadOrders}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#e8ded1] bg-white px-3.5 text-xs font-bold text-[#1f1a17] hover:bg-[#f3ece1]"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-[#c84b31]" />
+            รีเฟรชตอนนี้
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <section className="rounded-2xl border border-[#e8ded1] bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#685d54]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ค้นหาเลขออเดอร์, โต๊ะ, ชื่อลูกค้า..."
+              className="h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] pl-9 pr-3 text-xs focus:border-[#c84b31] focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDateFilter(getBangkokDateString())}
+              className={`h-10 rounded-xl px-3 text-xs font-bold ${
+                dateFilter === getBangkokDateString()
+                  ? "bg-[#1f1a17] text-white"
+                  : "border border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17]"
+              }`}
+            >
+              วันนี้
+            </button>
+            <button
+              type="button"
+              onClick={() => setDateFilter("all")}
+              className={`h-10 rounded-xl px-3 text-xs font-bold ${
+                dateFilter === "all"
+                  ? "bg-[#1f1a17] text-white"
+                  : "border border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17]"
+              }`}
+            >
+              ประวัติทั้งหมด
+            </button>
+            <input
+              type="date"
+              value={dateFilter === "all" ? "" : dateFilter}
+              onChange={(e) => setDateFilter(e.target.value || "all")}
+              className="h-10 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
+              aria-label="กรองตามวันที่"
+            />
+          </div>
+        </div>
+
+        <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto pt-1">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                statusFilter === tab.key
+                  ? "bg-[#c84b31] text-white"
+                  : "border border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17] hover:bg-[#f3ece1]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Orders Grid */}
+      {loading ? (
+        <div className="rounded-2xl border border-[#e8ded1] bg-white p-8 text-center text-sm text-[#685d54]">
+          กำลังโหลดรายการออเดอร์...
+        </div>
+      ) : orders.length === 0 ? (
+        <div className="rounded-2xl border border-[#e8ded1] bg-white p-8 text-center text-sm text-[#685d54]">
+          ไม่พบออเดอร์ตามเงื่อนไขที่เลือก
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {orders.map((order) => {
+            const statusMeta = ORDER_STATUS_META[order.status];
+            const lineMeta = LINE_NOTIFY_STATUS_META[order.lineNotifyStatus];
+            const isBusy = busyOrderId === order.id;
+
+            return (
+              <article
+                key={order.id}
+                data-testid={`admin-order-${order.orderNumber}`}
+                className="flex flex-col justify-between rounded-2xl border border-[#e8ded1] bg-white p-4 shadow-sm"
+              >
+                <div>
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#e8ded1] pb-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xl font-bold text-[#1f1a17] tabular-nums">
+                          #{order.orderNumber}
+                        </span>
+                        {order.tableNumber ? (
+                          <span className="rounded-full bg-[#2e6f40]/10 px-2.5 py-0.5 text-xs font-bold text-[#2e6f40]">
+                            โต๊ะ {order.tableNumber}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[#f3ece1] px-2.5 py-0.5 text-xs font-semibold text-[#685d54]">
+                            ไม่ระบุโต๊ะ
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusMeta.badgeClass}`}
+                        >
+                          {statusMeta.labelTh}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#685d54]">
+                        {formatThaiDateTime(order.createdAt)}
+                        {order.customerName ? ` • ${order.customerName}` : ""}
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      <p className="text-xl font-bold text-[#c84b31] tabular-nums">
+                        {formatBaht(order.totalAmount, order.currencySymbol)}
+                      </p>
+                      <span
+                        className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${lineMeta.badgeClass}`}
+                      >
+                        {lineMeta.labelTh}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Items & Customizations */}
+                  <div className="mt-3 space-y-2.5">
+                    {order.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-xl bg-[#faf7f2] px-3 py-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-sm font-bold text-[#1f1a17]">
+                            {item.itemNameSnapshot} x{item.quantity}
+                          </span>
+                          <span className="text-sm font-bold text-[#1f1a17] tabular-nums">
+                            {formatBaht(item.lineTotal, order.currencySymbol)}
+                          </span>
+                        </div>
+                        {item.options.length > 0 && (
+                          <ul className="mt-1 space-y-0.5 text-xs text-[#685d54]">
+                            {item.options.map((opt) => (
+                              <li key={opt.id}>
+                                • {opt.optionNameSnapshot}:{" "}
+                                <span className="font-medium text-[#1f1a17]">
+                                  {opt.valueNameSnapshot}
+                                </span>
+                                {opt.priceDeltaSnapshot > 0
+                                  ? ` (+${formatBaht(opt.priceDeltaSnapshot)})`
+                                  : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {item.specialInstructions && (
+                          <p className="mt-1.5 text-xs font-semibold text-[#c84b31]">
+                            คำขอพิเศษ: {item.specialInstructions}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {order.customerNote && (
+                    <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900">
+                      หมายเหตุออเดอร์: {order.customerNote}
+                    </p>
+                  )}
+
+                  {order.lineNotifyStatus === "failed" && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                      <span className="truncate">
+                        แจ้งเตือน LINE ล้มเหลว: {order.lineNotifyError || "เกิดข้อผิดพลาด"}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleRetryLine(order.id)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700"
+                      >
+                        <RotateCw className="h-3 w-3" />
+                        ส่ง LINE ซ้ำ
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Buttons */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e8ded1] pt-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {statusMeta.nextStatuses.map((nextSt) => (
+                      <button
+                        key={nextSt}
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleStatusChange(order.id, nextSt)}
+                        className={`rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                          nextSt === "cancelled"
+                            ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                            : "bg-[#2e6f40] text-white hover:bg-[#245932]"
+                        }`}
+                      >
+                        {nextSt === "accepted" && "รับออเดอร์"}
+                        {nextSt === "preparing" && "เริ่มปรุงอาหาร"}
+                        {nextSt === "ready" && "อาหารพร้อมเสิร์ฟ"}
+                        {nextSt === "completed" && "ปิดออเดอร์ (เสร็จสิ้น)"}
+                        {nextSt === "cancelled" && "ยกเลิก"}
+                      </button>
+                    ))}
+                  </div>
+
+                  <select
+                    aria-label="เปลี่ยนสถานะออเดอร์"
+                    value={order.status}
+                    disabled={isBusy}
+                    onChange={(e) =>
+                      handleStatusChange(order.id, e.target.value as OrderStatus)
+                    }
+                    className="h-9 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-2.5 text-xs font-semibold"
+                  >
+                    {ORDER_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {ORDER_STATUS_META[st].labelTh}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -2,8 +2,14 @@
 
 import Link from "next/link";
 import { Plus, SlidersHorizontal } from "lucide-react";
+import {
+  CUSTOMER_TEXT,
+  localizeOptionalText,
+  localizeText,
+} from "@/lib/i18n";
 import { formatBaht } from "@/lib/pricing";
 import type { PublicMenuItemDTO } from "@/lib/menu-queries";
+import { useLanguage } from "@/store/language-context";
 
 export function MenuCard({
   slug,
@@ -16,7 +22,16 @@ export function MenuCard({
   currencySymbol?: string;
   onSelect?: (item: PublicMenuItemDTO) => void;
 }) {
+  const { locale } = useLanguage();
+  const t = CUSTOMER_TEXT[locale];
   const hasOptions = item.options.length > 0;
+
+  const displayName = localizeText(item.name, item.nameEn, locale);
+  const displayDescription = localizeOptionalText(
+    item.description,
+    item.descriptionEn,
+    locale,
+  );
 
   if (!item.isAvailable) {
     return (
@@ -25,23 +40,23 @@ export function MenuCard({
           {item.imageUrl ? (
             <img
               src={item.imageUrl}
-              alt={item.name}
+              alt={displayName}
               className="h-full w-full object-cover grayscale"
               loading="lazy"
             />
           ) : null}
           <div className="absolute inset-0 flex items-center justify-center bg-[#1f1a17]/45">
             <span className="rounded-full bg-white/95 px-3.5 py-1.5 text-xs font-bold text-[#1f1a17] shadow-sm">
-              หมดชั่วคราว
+              {t.soldOut}
             </span>
           </div>
         </div>
         <div className="flex flex-1 flex-col justify-between p-4">
           <div>
-            <h3 className="text-base font-bold text-[#1f1a17]">{item.name}</h3>
-            {item.description && (
+            <h3 className="text-base font-bold text-[#1f1a17]">{displayName}</h3>
+            {displayDescription && (
               <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
-                {item.description}
+                {displayDescription}
               </p>
             )}
           </div>
@@ -49,7 +64,9 @@ export function MenuCard({
             <span className="text-base font-bold text-[#685d54] tabular-nums">
               {formatBaht(item.basePrice, currencySymbol)}
             </span>
-            <span className="text-xs font-medium text-[#685d54]">ไม่พร้อมขาย</span>
+            <span className="text-xs font-medium text-[#685d54]">
+              {t.unavailable}
+            </span>
           </div>
         </div>
       </div>
@@ -80,20 +97,20 @@ export function MenuCard({
         {item.imageUrl ? (
           <img
             src={item.imageUrl}
-            alt={item.name}
+            alt={displayName}
             className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
             loading="lazy"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-sm text-[#685d54]">
-            ไม่มีรูปภาพ
+            {t.noImage}
           </div>
         )}
 
         {hasOptions && (
           <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-[#1f1a17]/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
             <SlidersHorizontal className="h-3 w-3" />
-            เลือกปรุงได้
+            {t.customizable}
           </span>
         )}
       </div>
@@ -101,11 +118,11 @@ export function MenuCard({
       <div className="flex flex-1 flex-col justify-between p-4">
         <div>
           <h3 className="text-base font-bold leading-snug text-[#1f1a17] group-hover:text-[#c84b31]">
-            {item.name}
+            {displayName}
           </h3>
-          {item.description && (
+          {displayDescription && (
             <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
-              {item.description}
+              {displayDescription}
             </p>
           )}
         </div>
@@ -116,13 +133,15 @@ export function MenuCard({
               {formatBaht(item.basePrice, currencySymbol)}
             </span>
             {hasOptions && (
-              <span className="ml-1 text-[11px] text-[#685d54]">เริ่มต้น</span>
+              <span className="ml-1 text-[11px] text-[#685d54]">
+                {t.startingFrom}
+              </span>
             )}
           </div>
 
           <span className="inline-flex h-9 items-center gap-1 rounded-xl bg-[#c84b31] px-3 text-xs font-bold text-white transition group-hover:bg-[#ad3c24]">
             <Plus className="h-3.5 w-3.5" />
-            สั่งเมนูนี้
+            {t.orderNow}
           </span>
         </div>
       </div>

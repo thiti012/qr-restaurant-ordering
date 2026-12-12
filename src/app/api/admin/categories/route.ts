@@ -18,7 +18,9 @@ export async function GET(request: NextRequest) {
       id: categories.id,
       restaurantId: categories.restaurantId,
       name: categories.name,
+      nameEn: categories.nameEn,
       description: categories.description,
+      descriptionEn: categories.descriptionEn,
       sortOrder: categories.sortOrder,
       isActive: categories.isActive,
       createdAt: categories.createdAt,
@@ -64,7 +66,9 @@ export async function POST(request: NextRequest) {
     .values({
       restaurantId: auth.admin.restaurant.id,
       name: parsed.data.name,
-      description: parsed.data.description ?? null,
+      nameEn: parsed.data.nameEn?.trim() || null,
+      description: parsed.data.description?.trim() || null,
+      descriptionEn: parsed.data.descriptionEn?.trim() || null,
       sortOrder: parsed.data.sortOrder,
       isActive: parsed.data.isActive,
     })

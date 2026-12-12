@@ -45,10 +45,13 @@ export const restaurants = pgTable("restaurants", {
   id: uuid("id").defaultRandom().primaryKey(),
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
+  nameEn: text("name_en"),
   description: text("description"),
+  descriptionEn: text("description_en"),
   logoUrl: text("logo_url"),
   phone: text("phone"),
   address: text("address"),
+  addressEn: text("address_en"),
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
@@ -93,7 +96,9 @@ export const categories = pgTable(
       .notNull()
       .references(() => restaurants.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    nameEn: text("name_en"),
     description: text("description"),
+    descriptionEn: text("description_en"),
     sortOrder: integer("sort_order").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -123,7 +128,9 @@ export const menuItems = pgTable(
       .notNull()
       .references(() => categories.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
+    nameEn: text("name_en"),
     description: text("description"),
+    descriptionEn: text("description_en"),
     imageUrl: text("image_url"),
     basePrice: numeric("base_price", { precision: 10, scale: 2 }).notNull(),
     isAvailable: boolean("is_available").notNull().default(true),
@@ -158,6 +165,7 @@ export const menuOptions = pgTable(
       .notNull()
       .references(() => menuItems.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    nameEn: text("name_en"),
     optionType: text("option_type")
       .$type<OptionType>()
       .notNull()
@@ -203,6 +211,7 @@ export const menuOptionValues = pgTable(
       .notNull()
       .references(() => menuOptions.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    nameEn: text("name_en"),
     priceDelta: numeric("price_delta", { precision: 10, scale: 2 })
       .notNull()
       .default("0.00"),
@@ -306,6 +315,7 @@ export const orderItems = pgTable(
       onDelete: "set null",
     }),
     itemNameSnapshot: text("item_name_snapshot").notNull(),
+    itemNameEnSnapshot: text("item_name_en_snapshot"),
     basePriceSnapshot: numeric("base_price_snapshot", {
       precision: 10,
       scale: 2,
@@ -348,10 +358,12 @@ export const orderItemOptions = pgTable(
       { onDelete: "set null" },
     ),
     optionNameSnapshot: text("option_name_snapshot").notNull(),
+    optionNameEnSnapshot: text("option_name_en_snapshot"),
     optionTypeSnapshot: text("option_type_snapshot")
       .$type<OptionType>()
       .notNull(),
     valueNameSnapshot: text("value_name_snapshot").notNull(),
+    valueNameEnSnapshot: text("value_name_en_snapshot"),
     priceDeltaSnapshot: numeric("price_delta_snapshot", {
       precision: 10,
       scale: 2,

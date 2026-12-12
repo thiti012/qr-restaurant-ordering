@@ -4,9 +4,11 @@ import type { OptionType } from "../../db/schema";
 export interface CartSelectedOption {
   optionId: string;
   optionName: string;
+  optionNameEn?: string | null;
   optionType: OptionType;
   optionValueId: string;
   valueName: string;
+  valueNameEn?: string | null;
   priceDelta: number;
 }
 
@@ -14,6 +16,7 @@ export interface CartLineItem {
   key: string;
   menuItemId: string;
   itemName: string;
+  itemNameEn?: string | null;
   imageUrl: string | null;
   basePrice: number;
   quantity: number;

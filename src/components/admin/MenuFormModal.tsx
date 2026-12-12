@@ -10,7 +10,9 @@ import {
 export interface AdminCategoryItem {
   id: string;
   name: string;
+  nameEn: string | null;
   description: string | null;
+  descriptionEn: string | null;
   sortOrder: number;
   isActive: boolean;
   itemCount?: number;
@@ -21,7 +23,9 @@ export interface AdminMenuItem {
   categoryId: string;
   categoryName: string | null;
   name: string;
+  nameEn: string | null;
   description: string | null;
+  descriptionEn: string | null;
   imageUrl: string | null;
   basePrice: number;
   isAvailable: boolean;
@@ -41,11 +45,15 @@ export function MenuFormModal({
   onSaved: () => void;
 }) {
   const [name, setName] = useState(initialItem?.name ?? "");
+  const [nameEn, setNameEn] = useState(initialItem?.nameEn ?? "");
   const [categoryId, setCategoryId] = useState(
     initialItem?.categoryId ?? categories[0]?.id ?? "",
   );
   const [description, setDescription] = useState(
     initialItem?.description ?? "",
+  );
+  const [descriptionEn, setDescriptionEn] = useState(
+    initialItem?.descriptionEn ?? "",
   );
   const [imageUrl, setImageUrl] = useState(initialItem?.imageUrl ?? "");
   const [basePrice, setBasePrice] = useState(
@@ -103,16 +111,20 @@ export function MenuFormModal({
       const payload = {
         categoryId,
         name: name.trim(),
+        nameEn: nameEn.trim() || null,
         description: description.trim() || null,
+        descriptionEn: descriptionEn.trim() || null,
         imageUrl: imageUrl.trim() || null,
         basePrice: Number(basePrice) || 0,
         sortOrder: Number.parseInt(sortOrder, 10) || 0,
         isAvailable,
         options: options.map((opt, idx) => ({
           ...opt,
+          nameEn: opt.nameEn?.trim() || null,
           sortOrder: idx + 1,
           values: opt.values.map((val, vIdx) => ({
             ...val,
+            nameEn: val.nameEn?.trim() || null,
             sortOrder: vIdx + 1,
           })),
         })),
@@ -162,7 +174,7 @@ export function MenuFormModal({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-[#1f1a17]">
-                ชื่ออาหาร *
+                ชื่ออาหาร (ภาษาไทย) *
               </label>
               <input
                 type="text"
@@ -174,6 +186,21 @@ export function MenuFormModal({
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                ชื่ออาหาร (English - ไม่บังคับ)
+              </label>
+              <input
+                type="text"
+                value={nameEn}
+                onChange={(e) => setNameEn(e.target.value)}
+                placeholder="e.g. Kanom Jeen Nam Ngiao"
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-[#1f1a17]">
                 หมวดหมู่ *
@@ -191,60 +218,75 @@ export function MenuFormModal({
                 ))}
               </select>
             </div>
-          </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[#1f1a17]">
-              รายละเอียดอาหาร
-            </label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="คำอธิบายส่วนประกอบหรือจุดเด่นของเมนู"
-              className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs font-bold text-[#1f1a17]">
-                ราคาเริ่มต้น (บาท) *
-              </label>
-              <input
-                type="number"
-                required
-                min={0}
-                step="1"
-                value={basePrice}
-                onChange={(e) => setBasePrice(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm tabular-nums"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#1f1a17]">
-                ลำดับการแสดง
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm tabular-nums"
-              />
-            </div>
-
-            <div className="flex items-end pb-2">
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#1f1a17]">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#1f1a17]">
+                  ราคาเริ่มต้น (บาท) *
+                </label>
                 <input
-                  type="checkbox"
-                  checked={isAvailable}
-                  onChange={(e) => setIsAvailable(e.target.checked)}
+                  type="number"
+                  required
+                  min={0}
+                  step="1"
+                  value={basePrice}
+                  onChange={(e) => setBasePrice(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm tabular-nums"
                 />
-                พร้อมขาย (Available)
-              </label>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#1f1a17]">
+                  ลำดับการแสดง
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm tabular-nums"
+                />
+              </div>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                รายละเอียดอาหาร (ภาษาไทย)
+              </label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="คำอธิบายส่วนประกอบหรือจุดเด่นของเมนู"
+                className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                รายละเอียดอาหาร (English - ไม่บังคับ)
+              </label>
+              <textarea
+                rows={2}
+                value={descriptionEn}
+                onChange={(e) => setDescriptionEn(e.target.value)}
+                placeholder="English dish description for foreign customers"
+                className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center">
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-[#1f1a17]">
+              <input
+                type="checkbox"
+                checked={isAvailable}
+                onChange={(e) => setIsAvailable(e.target.checked)}
+              />
+              พร้อมขาย (Available)
+            </label>
           </div>
 
           {/* Image Upload & Preview */}
@@ -257,7 +299,7 @@ export function MenuFormModal({
                 <img
                   src={imageUrl}
                   alt="Preview"
-                  className="h-20 w-24 rounded-xl border border-[#e8ded1] object-cover bg-white"
+                  className="h-20 w-24 rounded-xl border border-[#e8ded1] bg-white object-cover"
                 />
               ) : (
                 <div className="flex h-20 w-24 items-center justify-center rounded-xl border border-dashed border-[#e8ded1] bg-white text-[11px] text-[#685d54]">

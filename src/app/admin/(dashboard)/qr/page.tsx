@@ -262,6 +262,9 @@ export default function AdminQrGeneratorPage() {
             <p className="mt-1 text-xs text-[#685d54]">
               เลือกเมนู ปรับระดับความเผ็ด และส่งออเดอร์ได้ทันที
             </p>
+            <p className="mt-1.5 text-[11px] font-semibold text-[#685d54]">
+              Scan to Order • Menu available in TH / EN
+            </p>
           </div>
         </section>
       </div>

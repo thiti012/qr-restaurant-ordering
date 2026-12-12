@@ -3,16 +3,26 @@ import { OPTION_TYPES, SELECTION_TYPES } from "../../../db/schema";
 
 export const categoryInputSchema = z.object({
   name: z.string().trim().min(1, "กรุณาระบุชื่อหมวดหมู่").max(80),
+  nameEn: z.string().trim().max(80).nullable().optional(),
   description: z.string().trim().max(300).nullable().optional(),
+  descriptionEn: z.string().trim().max(300).nullable().optional(),
   sortOrder: z.number().int().min(0).max(9999).default(0),
   isActive: z.boolean().default(true),
 });
 
-export const categoryPatchSchema = categoryInputSchema.partial();
+export const categoryPatchSchema = z.object({
+  name: z.string().trim().min(1, "กรุณาระบุชื่อหมวดหมู่").max(80).optional(),
+  nameEn: z.string().trim().max(80).nullable().optional(),
+  description: z.string().trim().max(300).nullable().optional(),
+  descriptionEn: z.string().trim().max(300).nullable().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+  isActive: z.boolean().optional(),
+});
 
 export const optionValueInputSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1, "กรุณาระบุชื่อตัวเลือกย่อย").max(80),
+  nameEn: z.string().trim().max(80).nullable().optional(),
   priceDelta: z.number().min(0, "ราคาเพิ่มเติมต้องไม่ติดลบ").max(99999).default(0),
   isDefault: z.boolean().default(false),
   isAvailable: z.boolean().default(true),
@@ -22,6 +32,7 @@ export const optionValueInputSchema = z.object({
 export const optionGroupInputSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1, "กรุณาระบุชื่อกลุ่มตัวเลือก").max(80),
+  nameEn: z.string().trim().max(80).nullable().optional(),
   optionType: z.enum(OPTION_TYPES).default("custom"),
   selectionType: z.enum(SELECTION_TYPES).default("single"),
   isRequired: z.boolean().default(false),
@@ -36,7 +47,9 @@ export const optionGroupInputSchema = z.object({
 export const menuItemCreateSchema = z.object({
   categoryId: z.string().uuid("กรุณาเลือกหมวดหมู่"),
   name: z.string().trim().min(1, "กรุณาระบุชื่ออาหาร").max(120),
+  nameEn: z.string().trim().max(120).nullable().optional(),
   description: z.string().trim().max(500).nullable().optional(),
+  descriptionEn: z.string().trim().max(500).nullable().optional(),
   imageUrl: z.string().trim().max(500).nullable().optional(),
   basePrice: z.number().min(0, "ราคาต้องไม่ติดลบ").max(999999),
   isAvailable: z.boolean().default(true),
@@ -44,14 +57,28 @@ export const menuItemCreateSchema = z.object({
   options: z.array(optionGroupInputSchema).max(20).default([]),
 });
 
-export const menuItemPatchSchema = menuItemCreateSchema.partial();
+export const menuItemPatchSchema = z.object({
+  categoryId: z.string().uuid("กรุณาเลือกหมวดหมู่").optional(),
+  name: z.string().trim().min(1, "กรุณาระบุชื่ออาหาร").max(120).optional(),
+  nameEn: z.string().trim().max(120).nullable().optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  descriptionEn: z.string().trim().max(500).nullable().optional(),
+  imageUrl: z.string().trim().max(500).nullable().optional(),
+  basePrice: z.number().min(0, "ราคาต้องไม่ติดลบ").max(999999).optional(),
+  isAvailable: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+  options: z.array(optionGroupInputSchema).max(20).optional(),
+});
 
 export const settingsUpdateSchema = z.object({
   name: z.string().trim().min(1, "กรุณาระบุชื่อร้าน").max(120),
+  nameEn: z.string().trim().max(120).nullable().optional(),
   description: z.string().trim().max(500).nullable().optional(),
+  descriptionEn: z.string().trim().max(500).nullable().optional(),
   logoUrl: z.string().trim().max(500).nullable().optional(),
   phone: z.string().trim().max(40).nullable().optional(),
   address: z.string().trim().max(300).nullable().optional(),
+  addressEn: z.string().trim().max(300).nullable().optional(),
   lineEnabled: z.boolean().default(false),
   lineTargetId: z.string().trim().max(120).nullable().optional(),
   lineChannelAccessToken: z.string().trim().max(500).nullable().optional(),

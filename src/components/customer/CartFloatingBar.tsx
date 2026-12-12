@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { ShoppingBag, ChevronRight } from "lucide-react";
+import { CUSTOMER_TEXT } from "@/lib/i18n";
 import { formatBaht } from "@/lib/pricing";
 import { useCart } from "@/store/cart-context";
+import { useLanguage } from "@/store/language-context";
 
 export function CartFloatingBar({
   slug,
@@ -13,6 +15,8 @@ export function CartFloatingBar({
   currencySymbol?: string;
 }) {
   const { itemCount, total, hydrated } = useCart();
+  const { locale } = useLanguage();
+  const t = CUSTOMER_TEXT[locale];
 
   if (!hydrated || itemCount === 0) return null;
 
@@ -31,10 +35,10 @@ export function CartFloatingBar({
             </span>
             <div>
               <p className="text-sm font-bold leading-none">
-                ดูตะกร้าสินค้า ({itemCount} รายการ)
+                {t.viewCartWithCount(itemCount)}
               </p>
               <p className="mt-1 text-xs text-white/85">
-                ตรวจสอบรายการและยืนยันสั่งอาหาร
+                {t.reviewAndOrder}
               </p>
             </div>
           </div>

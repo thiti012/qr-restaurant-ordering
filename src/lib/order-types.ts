@@ -9,8 +9,10 @@ export interface OrderItemOptionDTO {
   optionId: string | null;
   optionValueId: string | null;
   optionNameSnapshot: string;
+  optionNameEnSnapshot?: string | null;
   optionTypeSnapshot: OptionType;
   valueNameSnapshot: string;
+  valueNameEnSnapshot?: string | null;
   priceDeltaSnapshot: number;
 }
 
@@ -18,6 +20,7 @@ export interface OrderItemDTO {
   id: string;
   menuItemId: string | null;
   itemNameSnapshot: string;
+  itemNameEnSnapshot?: string | null;
   basePriceSnapshot: number;
   optionsTotalSnapshot: number;
   unitPriceSnapshot: number;
@@ -31,6 +34,7 @@ export interface OrderDTO {
   id: string;
   restaurantId: string;
   restaurantName?: string;
+  restaurantNameEn?: string | null;
   restaurantSlug?: string;
   currencySymbol?: string;
   orderNumber: string;

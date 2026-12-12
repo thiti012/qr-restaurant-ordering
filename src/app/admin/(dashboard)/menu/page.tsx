@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Edit3, FolderPlus, Plus, Power, Trash2 } from "lucide-react";
+import { Edit3, FolderPlus, Plus, Power, Trash2, X } from "lucide-react";
 import {
   MenuFormModal,
   type AdminCategoryItem,
@@ -15,14 +15,24 @@ export default function AdminMenuPage() {
   const [loading, setLoading] = useState(true);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
 
-  // Modal state
+  // Menu item modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<AdminMenuItem | null>(null);
 
   // Category creation state
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategoryNameEn, setNewCategoryNameEn] = useState("");
   const [newCategoryDesc, setNewCategoryDesc] = useState("");
   const [catError, setCatError] = useState<string | null>(null);
+
+  // Category edit modal state
+  const [editingCategory, setEditingCategory] =
+    useState<AdminCategoryItem | null>(null);
+  const [editCatName, setEditCatName] = useState("");
+  const [editCatNameEn, setEditCatNameEn] = useState("");
+  const [editCatDesc, setEditCatDesc] = useState("");
+  const [editCatDescEn, setEditCatDescEn] = useState("");
+  const [savingCat, setSavingCat] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
@@ -57,6 +67,7 @@ export default function AdminMenuPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: newCategoryName.trim(),
+        nameEn: newCategoryNameEn.trim() || null,
         description: newCategoryDesc.trim() || null,
         sortOrder: categories.length + 1,
         isActive: true,
@@ -68,8 +79,47 @@ export default function AdminMenuPage() {
       return;
     }
     setNewCategoryName("");
+    setNewCategoryNameEn("");
     setNewCategoryDesc("");
     loadAll();
+  };
+
+  const openEditCategory = (cat: AdminCategoryItem) => {
+    setCatError(null);
+    setEditingCategory(cat);
+    setEditCatName(cat.name);
+    setEditCatNameEn(cat.nameEn ?? "");
+    setEditCatDesc(cat.description ?? "");
+    setEditCatDescEn(cat.descriptionEn ?? "");
+  };
+
+  const handleSaveCategoryEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCategory || savingCat) return;
+    setSavingCat(true);
+    setCatError(null);
+
+    try {
+      const res = await fetch(`/api/admin/categories/${editingCategory.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: editCatName.trim(),
+          nameEn: editCatNameEn.trim() || null,
+          description: editCatDesc.trim() || null,
+          descriptionEn: editCatDescEn.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCatError(data.error || "บันทึกหมวดหมู่ไม่สำเร็จ");
+        return;
+      }
+      setEditingCategory(null);
+      loadAll();
+    } finally {
+      setSavingCat(false);
+    }
   };
 
   const handleDeleteCategory = async (cat: AdminCategoryItem) => {
@@ -117,7 +167,7 @@ export default function AdminMenuPage() {
         <div>
           <h1 className="text-2xl font-bold text-[#1f1a17]">จัดการเมนูอาหาร</h1>
           <p className="text-xs text-[#685d54]">
-            เพิ่ม แก้ไข ราคา รูปภาพ ตัวเลือกปรับแต่ง และเปิด/ปิดสถานะพร้อมขาย
+            เพิ่ม แก้ไข ราคา รูปภาพ ตัวเลือกปรับแต่ง คำแปลภาษาอังกฤษ และสถานะพร้อมขาย
           </p>
         </div>
 
@@ -152,15 +202,22 @@ export default function AdminMenuPage() {
             required
             value={newCategoryName}
             onChange={(e) => setNewCategoryName(e.target.value)}
-            placeholder="ชื่อหมวดหมู่ใหม่ เช่น ของหวาน"
-            className="h-10 min-w-[180px] flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
+            placeholder="ชื่อหมวดหมู่ใหม่ (ไทย) เช่น ของหวาน"
+            className="h-10 min-w-[170px] flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
+          />
+          <input
+            type="text"
+            value={newCategoryNameEn}
+            onChange={(e) => setNewCategoryNameEn(e.target.value)}
+            placeholder="Category Name (EN - ไม่บังคับ)"
+            className="h-10 min-w-[170px] flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
           />
           <input
             type="text"
             value={newCategoryDesc}
             onChange={(e) => setNewCategoryDesc(e.target.value)}
             placeholder="คำอธิบายสั้นๆ (ไม่บังคับ)"
-            className="h-10 min-w-[180px] flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
+            className="h-10 min-w-[170px] flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
           />
           <button
             type="submit"
@@ -189,7 +246,7 @@ export default function AdminMenuPage() {
           {categories.map((cat) => (
             <div
               key={cat.id}
-              className={`inline-flex items-center gap-1.5 rounded-full border pl-3.5 pr-1.5 py-1 text-xs font-bold ${
+              className={`inline-flex items-center gap-1 rounded-full border py-1 pl-3.5 pr-1.5 text-xs font-bold ${
                 selectedCategoryId === cat.id
                   ? "border-[#c84b31] bg-[#c84b31] text-white"
                   : "border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17]"
@@ -200,6 +257,14 @@ export default function AdminMenuPage() {
                 onClick={() => setSelectedCategoryId(cat.id)}
               >
                 {cat.name} ({cat.itemCount ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => openEditCategory(cat)}
+                className="rounded-full p-1 hover:bg-black/10"
+                aria-label={`แก้ไขหมวดหมู่ ${cat.name}`}
+              >
+                <Edit3 className="h-3 w-3" />
               </button>
               <button
                 type="button"
@@ -261,6 +326,11 @@ export default function AdminMenuPage() {
                       <h3 className="text-base font-bold text-[#1f1a17]">
                         {item.name}
                       </h3>
+                      {item.nameEn && (
+                        <p className="text-[11px] font-medium text-[#685d54]">
+                          EN: {item.nameEn}
+                        </p>
+                      )}
                     </div>
                     <span className="text-lg font-bold text-[#c84b31] tabular-nums">
                       {formatBaht(item.basePrice)}
@@ -332,6 +402,92 @@ export default function AdminMenuPage() {
             loadAll();
           }}
         />
+      )}
+
+      {editingCategory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-3xl border border-[#e8ded1] bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-[#e8ded1] pb-3">
+              <h2 className="text-base font-bold text-[#1f1a17]">
+                แก้ไขหมวดหมู่: {editingCategory.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingCategory(null)}
+                className="rounded-full p-1 text-[#685d54] hover:bg-[#f3ece1]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCategoryEdit} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-[#1f1a17]">
+                  ชื่อหมวดหมู่ (ไทย) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editCatName}
+                  onChange={(e) => setEditCatName(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#1f1a17]">
+                  ชื่อหมวดหมู่ (English)
+                </label>
+                <input
+                  type="text"
+                  value={editCatNameEn}
+                  onChange={(e) => setEditCatNameEn(e.target.value)}
+                  placeholder="e.g. Drinks, Desserts"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#1f1a17]">
+                  คำอธิบาย (ไทย)
+                </label>
+                <textarea
+                  rows={2}
+                  value={editCatDesc}
+                  onChange={(e) => setEditCatDesc(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#1f1a17]">
+                  คำอธิบาย (English)
+                </label>
+                <textarea
+                  rows={2}
+                  value={editCatDescEn}
+                  onChange={(e) => setEditCatDescEn(e.target.value)}
+                  placeholder="English category description"
+                  className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCategory(null)}
+                  className="rounded-xl border border-[#e8ded1] bg-white px-4 py-2 text-xs font-bold text-[#685d54] hover:bg-[#f3ece1]"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCat}
+                  className="rounded-xl bg-[#c84b31] px-4 py-2 text-xs font-bold text-white hover:bg-[#ad3c24] disabled:opacity-60"
+                >
+                  {savingCat ? "กำลังบันทึก..." : "บันทึกหมวดหมู่"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

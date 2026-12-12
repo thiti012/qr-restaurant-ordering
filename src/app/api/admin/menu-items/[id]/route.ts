@@ -109,8 +109,14 @@ export async function PATCH(
           ? { categoryId: parsed.data.categoryId }
           : {}),
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+        ...(parsed.data.nameEn !== undefined
+          ? { nameEn: parsed.data.nameEn?.trim() || null }
+          : {}),
         ...(parsed.data.description !== undefined
-          ? { description: parsed.data.description }
+          ? { description: parsed.data.description?.trim() || null }
+          : {}),
+        ...(parsed.data.descriptionEn !== undefined
+          ? { descriptionEn: parsed.data.descriptionEn?.trim() || null }
           : {}),
         ...(parsed.data.imageUrl !== undefined
           ? { imageUrl: parsed.data.imageUrl || null }

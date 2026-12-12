@@ -44,10 +44,13 @@ async function loadSettingsPayload(restaurantId: string) {
       id: restaurant.id,
       slug: restaurant.slug,
       name: restaurant.name,
+      nameEn: restaurant.nameEn,
       description: restaurant.description,
+      descriptionEn: restaurant.descriptionEn,
       logoUrl: restaurant.logoUrl,
       phone: restaurant.phone,
       address: restaurant.address,
+      addressEn: restaurant.addressEn,
     },
     settings: {
       lineEnabled: settings.lineEnabled,
@@ -113,10 +116,19 @@ export async function PUT(request: NextRequest) {
       .update(restaurants)
       .set({
         name: data.name,
-        description: data.description ?? null,
+        ...(data.nameEn !== undefined
+          ? { nameEn: data.nameEn?.trim() || null }
+          : {}),
+        description: data.description?.trim() || null,
+        ...(data.descriptionEn !== undefined
+          ? { descriptionEn: data.descriptionEn?.trim() || null }
+          : {}),
         logoUrl: data.logoUrl || null,
         phone: data.phone ?? null,
-        address: data.address ?? null,
+        address: data.address?.trim() || null,
+        ...(data.addressEn !== undefined
+          ? { addressEn: data.addressEn?.trim() || null }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(restaurants.id, restaurantId));

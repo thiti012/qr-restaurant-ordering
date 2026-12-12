@@ -29,6 +29,7 @@ export class OrderValidationError extends Error {
 type TxMenuItemJson = {
   id: string;
   name: string;
+  nameEn: string | null;
   basePrice: string;
   isAvailable: boolean;
 };
@@ -37,6 +38,7 @@ type TxMenuOptionJson = {
   id: string;
   menuItemId: string;
   name: string;
+  nameEn: string | null;
   optionType: OptionType;
   selectionType: SelectionType;
   isRequired: boolean;
@@ -48,6 +50,7 @@ type TxMenuOptionValueJson = {
   id: string;
   optionId: string;
   name: string;
+  nameEn: string | null;
   priceDelta: string;
   isAvailable: boolean;
 };
@@ -75,6 +78,7 @@ export async function createCustomerOrder(
       restaurantId: restaurants.id,
       restaurantSlug: restaurants.slug,
       restaurantName: restaurants.name,
+      restaurantNameEn: sql<string | null>`to_jsonb(${restaurants})->>'name_en'`,
       currencySymbol: restaurantSettings.currencySymbol,
       existingOrderId: orders.id,
     })
@@ -150,6 +154,7 @@ export async function createCustomerOrder(
         SELECT
           id,
           name,
+          to_jsonb(menu_items)->>'name_en' AS name_en,
           base_price::text AS base_price,
           is_available
         FROM menu_items
@@ -161,6 +166,7 @@ export async function createCustomerOrder(
           id,
           menu_item_id,
           name,
+          to_jsonb(menu_options)->>'name_en' AS name_en,
           option_type,
           selection_type,
           is_required,
@@ -177,6 +183,7 @@ export async function createCustomerOrder(
           mov.id,
           mov.option_id,
           mov.name,
+          to_jsonb(mov)->>'name_en' AS name_en,
           mov.price_delta::text AS price_delta,
           mov.is_available
         FROM menu_option_values mov
@@ -192,6 +199,7 @@ export async function createCustomerOrder(
               jsonb_build_object(
                 'id', mi.id,
                 'name', mi.name,
+                'nameEn', mi.name_en,
                 'basePrice', mi.base_price,
                 'isAvailable', mi.is_available
               )
@@ -207,6 +215,7 @@ export async function createCustomerOrder(
                 'id', mo.id,
                 'menuItemId', mo.menu_item_id,
                 'name', mo.name,
+                'nameEn', mo.name_en,
                 'optionType', mo.option_type,
                 'selectionType', mo.selection_type,
                 'isRequired', mo.is_required,
@@ -226,6 +235,7 @@ export async function createCustomerOrder(
                 'id', mv.id,
                 'optionId', mv.option_id,
                 'name', mv.name,
+                'nameEn', mv.name_en,
                 'priceDelta', mv.price_delta,
                 'isAvailable', mv.is_available
               )
@@ -266,6 +276,7 @@ export async function createCustomerOrder(
       id: string;
       menuItemId: string;
       itemNameSnapshot: string;
+      itemNameEnSnapshot: string | null;
       basePriceSnapshot: string;
       optionsTotalSnapshot: string;
       unitPriceSnapshot: string;
@@ -277,8 +288,10 @@ export async function createCustomerOrder(
         optionId: string;
         optionValueId: string;
         optionNameSnapshot: string;
+        optionNameEnSnapshot: string | null;
         optionTypeSnapshot: OptionType;
         valueNameSnapshot: string;
+        valueNameEnSnapshot: string | null;
         priceDeltaSnapshot: string;
       }>;
     }> = [];
@@ -306,8 +319,10 @@ export async function createCustomerOrder(
         optionId: string;
         optionValueId: string;
         optionNameSnapshot: string;
+        optionNameEnSnapshot: string | null;
         optionTypeSnapshot: OptionType;
         valueNameSnapshot: string;
+        valueNameEnSnapshot: string | null;
         priceDeltaSnapshot: string;
       }> = [];
       const optionDeltas: string[] = [];
@@ -336,8 +351,10 @@ export async function createCustomerOrder(
           optionId: optGroup.id,
           optionValueId: valRow.id,
           optionNameSnapshot: optGroup.name,
+          optionNameEnSnapshot: optGroup.nameEn ?? null,
           optionTypeSnapshot: optGroup.optionType,
           valueNameSnapshot: valRow.name,
+          valueNameEnSnapshot: valRow.nameEn ?? null,
           priceDeltaSnapshot: toDecimalString(toSatang(valRow.priceDelta)),
         });
       }
@@ -379,6 +396,7 @@ export async function createCustomerOrder(
         id: crypto.randomUUID(),
         menuItemId: dbItem.id,
         itemNameSnapshot: dbItem.name,
+        itemNameEnSnapshot: dbItem.nameEn ?? null,
         basePriceSnapshot: toDecimalString(toSatang(dbItem.basePrice)),
         optionsTotalSnapshot: toDecimalString(toSatang(linePrices.optionsTotal)),
         unitPriceSnapshot: toDecimalString(toSatang(linePrices.unitPrice)),
@@ -411,6 +429,9 @@ export async function createCustomerOrder(
       .returning();
 
     const baseTime = insertedOrder.createdAt.getTime();
+    const hasItemEn = preparedItems.some(
+      (item) => item.itemNameEnSnapshot !== null,
+    );
 
     await tx.insert(orderItems).values(
       preparedItems.map((item, itemIdx) => ({
@@ -418,6 +439,9 @@ export async function createCustomerOrder(
         orderId: insertedOrder.id,
         menuItemId: item.menuItemId,
         itemNameSnapshot: item.itemNameSnapshot,
+        ...(hasItemEn
+          ? { itemNameEnSnapshot: item.itemNameEnSnapshot }
+          : {}),
         basePriceSnapshot: item.basePriceSnapshot,
         optionsTotalSnapshot: item.optionsTotalSnapshot,
         unitPriceSnapshot: item.unitPriceSnapshot,
@@ -435,21 +459,46 @@ export async function createCustomerOrder(
         optionId: opt.optionId,
         optionValueId: opt.optionValueId,
         optionNameSnapshot: opt.optionNameSnapshot,
+        optionNameEnSnapshot: opt.optionNameEnSnapshot,
         optionTypeSnapshot: opt.optionTypeSnapshot,
         valueNameSnapshot: opt.valueNameSnapshot,
+        valueNameEnSnapshot: opt.valueNameEnSnapshot,
         priceDeltaSnapshot: opt.priceDeltaSnapshot,
         createdAt: new Date(baseTime + itemIdx * 100 + optIdx),
       })),
     );
 
     if (optionInsertRows.length > 0) {
-      await tx.insert(orderItemOptions).values(optionInsertRows);
+      const hasOptionEn = optionInsertRows.some(
+        (row) =>
+          row.optionNameEnSnapshot !== null || row.valueNameEnSnapshot !== null,
+      );
+      await tx.insert(orderItemOptions).values(
+        optionInsertRows.map((row) => ({
+          id: row.id,
+          orderItemId: row.orderItemId,
+          optionId: row.optionId,
+          optionValueId: row.optionValueId,
+          optionNameSnapshot: row.optionNameSnapshot,
+          ...(hasOptionEn
+            ? {
+                optionNameEnSnapshot: row.optionNameEnSnapshot,
+                valueNameEnSnapshot: row.valueNameEnSnapshot,
+              }
+            : {}),
+          optionTypeSnapshot: row.optionTypeSnapshot,
+          valueNameSnapshot: row.valueNameSnapshot,
+          priceDeltaSnapshot: row.priceDeltaSnapshot,
+          createdAt: row.createdAt,
+        })),
+      );
     }
 
     const orderDto: OrderDTO = {
       id: insertedOrder.id,
       restaurantId: insertedOrder.restaurantId,
       restaurantName: preflight.restaurantName,
+      restaurantNameEn: preflight.restaurantNameEn ?? null,
       restaurantSlug: preflight.restaurantSlug,
       currencySymbol,
       orderNumber: insertedOrder.orderNumber,
@@ -473,6 +522,7 @@ export async function createCustomerOrder(
         id: item.id,
         menuItemId: item.menuItemId,
         itemNameSnapshot: item.itemNameSnapshot,
+        itemNameEnSnapshot: item.itemNameEnSnapshot,
         basePriceSnapshot: Number.parseFloat(item.basePriceSnapshot),
         optionsTotalSnapshot: Number.parseFloat(item.optionsTotalSnapshot),
         unitPriceSnapshot: Number.parseFloat(item.unitPriceSnapshot),
@@ -484,8 +534,10 @@ export async function createCustomerOrder(
           optionId: opt.optionId,
           optionValueId: opt.optionValueId,
           optionNameSnapshot: opt.optionNameSnapshot,
+          optionNameEnSnapshot: opt.optionNameEnSnapshot,
           optionTypeSnapshot: opt.optionTypeSnapshot,
           valueNameSnapshot: opt.valueNameSnapshot,
+          valueNameEnSnapshot: opt.valueNameEnSnapshot,
           priceDeltaSnapshot: Number.parseFloat(opt.priceDeltaSnapshot),
         })),
       })),

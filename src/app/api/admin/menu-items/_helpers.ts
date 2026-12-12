@@ -21,6 +21,7 @@ export interface AdminOptionValueDTO {
   id: string;
   optionId: string;
   name: string;
+  nameEn: string | null;
   priceDelta: number;
   isDefault: boolean;
   isAvailable: boolean;
@@ -31,6 +32,7 @@ export interface AdminOptionGroupDTO {
   id: string;
   menuItemId: string;
   name: string;
+  nameEn: string | null;
   optionType: OptionType;
   selectionType: SelectionType;
   isRequired: boolean;
@@ -46,7 +48,9 @@ export interface AdminMenuItemDTO {
   categoryId: string;
   categoryName: string | null;
   name: string;
+  nameEn: string | null;
   description: string | null;
+  descriptionEn: string | null;
   imageUrl: string | null;
   basePrice: number;
   isAvailable: boolean;
@@ -65,6 +69,7 @@ const adminItemOptionsSql = sql<AdminOptionGroupDTO[]>`COALESCE(
         'id', mo.id,
         'menuItemId', mo.menu_item_id,
         'name', mo.name,
+        'nameEn', mo.name_en,
         'optionType', mo.option_type,
         'selectionType', mo.selection_type,
         'isRequired', mo.is_required,
@@ -78,6 +83,7 @@ const adminItemOptionsSql = sql<AdminOptionGroupDTO[]>`COALESCE(
                 'id', mov.id,
                 'optionId', mov.option_id,
                 'name', mov.name,
+                'nameEn', mov.name_en,
                 'priceDelta', mov.price_delta::double precision,
                 'isDefault', mov.is_default,
                 'isAvailable', mov.is_available,
@@ -105,7 +111,9 @@ function mapAdminMenuItemRow(row: {
   categoryId: string;
   categoryName: string | null;
   name: string;
+  nameEn: string | null;
   description: string | null;
+  descriptionEn: string | null;
   imageUrl: string | null;
   basePrice: string;
   isAvailable: boolean;
@@ -125,7 +133,9 @@ function mapAdminMenuItemRow(row: {
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     name: row.name,
+    nameEn: row.nameEn,
     description: row.description,
+    descriptionEn: row.descriptionEn,
     imageUrl: row.imageUrl,
     basePrice: Number.parseFloat(row.basePrice),
     isAvailable: row.isAvailable,
@@ -146,7 +156,9 @@ export async function loadAdminMenuItems(
       categoryId: menuItems.categoryId,
       categoryName: categories.name,
       name: menuItems.name,
+      nameEn: menuItems.nameEn,
       description: menuItems.description,
+      descriptionEn: menuItems.descriptionEn,
       imageUrl: menuItems.imageUrl,
       basePrice: menuItems.basePrice,
       isAvailable: menuItems.isAvailable,
@@ -174,7 +186,9 @@ export async function loadAdminMenuItemById(
       categoryId: menuItems.categoryId,
       categoryName: categories.name,
       name: menuItems.name,
+      nameEn: menuItems.nameEn,
       description: menuItems.description,
+      descriptionEn: menuItems.descriptionEn,
       imageUrl: menuItems.imageUrl,
       basePrice: menuItems.basePrice,
       isAvailable: menuItems.isAvailable,
@@ -226,6 +240,7 @@ export async function insertMenuOptionsBatch(
       restaurantId,
       menuItemId,
       name: opt.name,
+      nameEn: opt.nameEn?.trim() || null,
       optionType: opt.optionType,
       selectionType: opt.selectionType,
       isRequired: opt.isRequired,
@@ -243,6 +258,7 @@ export async function insertMenuOptionsBatch(
         id: crypto.randomUUID(),
         optionId,
         name: val.name,
+        nameEn: val.nameEn?.trim() || null,
         priceDelta: toDecimalString(toSatang(val.priceDelta)),
         isDefault: val.isDefault,
         isAvailable: val.isAvailable,

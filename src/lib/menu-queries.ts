@@ -22,6 +22,7 @@ export interface PublicOptionValueDTO {
   id: string;
   optionId: string;
   name: string;
+  nameEn: string | null;
   priceDelta: number;
   isDefault: boolean;
   isAvailable: boolean;
@@ -32,6 +33,7 @@ export interface PublicOptionDTO {
   id: string;
   menuItemId: string;
   name: string;
+  nameEn: string | null;
   optionType: OptionType;
   selectionType: SelectionType;
   isRequired: boolean;
@@ -46,7 +48,9 @@ export interface PublicMenuItemDTO {
   restaurantId: string;
   categoryId: string;
   name: string;
+  nameEn: string | null;
   description: string | null;
+  descriptionEn: string | null;
   imageUrl: string | null;
   basePrice: number;
   isAvailable: boolean;
@@ -57,7 +61,9 @@ export interface PublicMenuItemDTO {
 export interface PublicCategoryDTO {
   id: string;
   name: string;
+  nameEn: string | null;
   description: string | null;
+  descriptionEn: string | null;
   sortOrder: number;
 }
 
@@ -65,10 +71,13 @@ export interface PublicRestaurantDTO {
   id: string;
   slug: string;
   name: string;
+  nameEn: string | null;
   description: string | null;
+  descriptionEn: string | null;
   logoUrl: string | null;
   phone: string | null;
   address: string | null;
+  addressEn: string | null;
   currencySymbol: string;
 }
 
@@ -135,10 +144,13 @@ export async function getPublicRestaurantBySlug(
       id: restaurants.id,
       slug: restaurants.slug,
       name: restaurants.name,
+      nameEn: sql<string | null>`to_jsonb(${restaurants})->>'name_en'`,
       description: restaurants.description,
+      descriptionEn: sql<string | null>`to_jsonb(${restaurants})->>'description_en'`,
       logoUrl: restaurants.logoUrl,
       phone: restaurants.phone,
       address: restaurants.address,
+      addressEn: sql<string | null>`to_jsonb(${restaurants})->>'address_en'`,
       currencySymbol: restaurantSettings.currencySymbol,
     })
     .from(restaurants)
@@ -155,10 +167,13 @@ export async function getPublicRestaurantBySlug(
     id: row.id,
     slug: row.slug,
     name: row.name,
+    nameEn: row.nameEn ?? null,
     description: row.description,
+    descriptionEn: row.descriptionEn ?? null,
     logoUrl: row.logoUrl,
     phone: row.phone,
     address: row.address,
+    addressEn: row.addressEn ?? null,
     currencySymbol: row.currencySymbol ?? "฿",
   };
 }
@@ -172,10 +187,13 @@ export async function getPublicMenuBySlug(
         r.id,
         r.slug,
         r.name,
+        to_jsonb(r)->>'name_en' AS name_en,
         r.description,
+        to_jsonb(r)->>'description_en' AS description_en,
         r.logo_url,
         r.phone,
         r.address,
+        to_jsonb(r)->>'address_en' AS address_en,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol
       FROM restaurants r
       LEFT JOIN restaurant_settings rs
@@ -188,7 +206,9 @@ export async function getPublicMenuBySlug(
       SELECT
         c.id,
         c.name,
+        to_jsonb(c)->>'name_en' AS name_en,
         c.description,
+        to_jsonb(c)->>'description_en' AS description_en,
         c.sort_order,
         c.created_at
       FROM categories c
@@ -202,7 +222,9 @@ export async function getPublicMenuBySlug(
         mi.restaurant_id,
         mi.category_id,
         mi.name,
+        to_jsonb(mi)->>'name_en' AS name_en,
         mi.description,
+        to_jsonb(mi)->>'description_en' AS description_en,
         mi.image_url,
         mi.base_price,
         mi.is_available,
@@ -222,6 +244,7 @@ export async function getPublicMenuBySlug(
             'id', mov.id,
             'optionId', mov.option_id,
             'name', mov.name,
+            'nameEn', to_jsonb(mov)->>'name_en',
             'priceDelta', mov.price_delta::double precision,
             'isDefault', mov.is_default,
             'isAvailable', mov.is_available,
@@ -245,6 +268,7 @@ export async function getPublicMenuBySlug(
             'id', mo.id,
             'menuItemId', mo.menu_item_id,
             'name', mo.name,
+            'nameEn', to_jsonb(mo)->>'name_en',
             'optionType', mo.option_type,
             'selectionType', mo.selection_type,
             'isRequired', mo.is_required,
@@ -265,10 +289,13 @@ export async function getPublicMenuBySlug(
         'id', tr.id,
         'slug', tr.slug,
         'name', tr.name,
+        'nameEn', tr.name_en,
         'description', tr.description,
+        'descriptionEn', tr.description_en,
         'logoUrl', tr.logo_url,
         'phone', tr.phone,
         'address', tr.address,
+        'addressEn', tr.address_en,
         'currencySymbol', tr.currency_symbol
       ) AS restaurant,
       COALESCE(
@@ -277,7 +304,9 @@ export async function getPublicMenuBySlug(
             json_build_object(
               'id', ac.id,
               'name', ac.name,
+              'nameEn', ac.name_en,
               'description', ac.description,
+              'descriptionEn', ac.description_en,
               'sortOrder', ac.sort_order
             )
             ORDER BY ac.sort_order ASC, ac.created_at ASC
@@ -294,7 +323,9 @@ export async function getPublicMenuBySlug(
               'restaurantId', ai.restaurant_id,
               'categoryId', ai.category_id,
               'name', ai.name,
+              'nameEn', ai.name_en,
               'description', ai.description,
+              'descriptionEn', ai.description_en,
               'imageUrl', ai.image_url,
               'basePrice', ai.base_price::double precision,
               'isAvailable', ai.is_available,
@@ -336,18 +367,25 @@ export async function getPublicMenuItemById(
         r.id AS restaurant_id,
         r.slug AS restaurant_slug,
         r.name AS restaurant_name,
+        to_jsonb(r)->>'name_en' AS restaurant_name_en,
         r.description AS restaurant_description,
+        to_jsonb(r)->>'description_en' AS restaurant_description_en,
         r.logo_url AS restaurant_logo_url,
         r.phone AS restaurant_phone,
         r.address AS restaurant_address,
+        to_jsonb(r)->>'address_en' AS restaurant_address_en,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol,
         c.id AS category_id,
         c.name AS category_name,
+        to_jsonb(c)->>'name_en' AS category_name_en,
         c.description AS category_description,
+        to_jsonb(c)->>'description_en' AS category_description_en,
         c.sort_order AS category_sort_order,
         mi.id AS item_id,
         mi.name AS item_name,
+        to_jsonb(mi)->>'name_en' AS item_name_en,
         mi.description AS item_description,
+        to_jsonb(mi)->>'description_en' AS item_description_en,
         mi.image_url AS item_image_url,
         mi.base_price AS item_base_price,
         mi.is_available AS item_is_available,
@@ -374,6 +412,7 @@ export async function getPublicMenuItemById(
             'id', mov.id,
             'optionId', mov.option_id,
             'name', mov.name,
+            'nameEn', to_jsonb(mov)->>'name_en',
             'priceDelta', mov.price_delta::double precision,
             'isDefault', mov.is_default,
             'isAvailable', mov.is_available,
@@ -397,6 +436,7 @@ export async function getPublicMenuItemById(
             'id', mo.id,
             'menuItemId', mo.menu_item_id,
             'name', mo.name,
+            'nameEn', to_jsonb(mo)->>'name_en',
             'optionType', mo.option_type,
             'selectionType', mo.selection_type,
             'isRequired', mo.is_required,
@@ -417,16 +457,21 @@ export async function getPublicMenuItemById(
         'id', ti.restaurant_id,
         'slug', ti.restaurant_slug,
         'name', ti.restaurant_name,
+        'nameEn', ti.restaurant_name_en,
         'description', ti.restaurant_description,
+        'descriptionEn', ti.restaurant_description_en,
         'logoUrl', ti.restaurant_logo_url,
         'phone', ti.restaurant_phone,
         'address', ti.restaurant_address,
+        'addressEn', ti.restaurant_address_en,
         'currencySymbol', ti.currency_symbol
       ) AS restaurant,
       json_build_object(
         'id', ti.category_id,
         'name', ti.category_name,
+        'nameEn', ti.category_name_en,
         'description', ti.category_description,
+        'descriptionEn', ti.category_description_en,
         'sortOrder', ti.category_sort_order
       ) AS category,
       json_build_object(
@@ -434,7 +479,9 @@ export async function getPublicMenuItemById(
         'restaurantId', ti.restaurant_id,
         'categoryId', ti.category_id,
         'name', ti.item_name,
+        'nameEn', ti.item_name_en,
         'description', ti.item_description,
+        'descriptionEn', ti.item_description_en,
         'imageUrl', ti.item_image_url,
         'basePrice', ti.item_base_price::double precision,
         'isAvailable', ti.item_is_available,

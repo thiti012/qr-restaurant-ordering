@@ -3,7 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
+import {
+  CUSTOMER_TEXT,
+  localizeOptionalText,
+  localizeText,
+} from "@/lib/i18n";
 import type { PublicMenuPayload, PublicMenuItemDTO } from "@/lib/menu-queries";
+import { useLanguage } from "@/store/language-context";
 import { useMenuCatalog } from "@/store/menu-context";
 import { CustomerHeader } from "./CustomerHeader";
 import { MenuCard } from "./MenuCard";
@@ -21,6 +27,9 @@ export function CategoryDetailClient({
 }) {
   const ctx = useMenuCatalog();
   const data = ctx?.menu ?? initialData;
+  const { locale } = useLanguage();
+  const t = CUSTOMER_TEXT[locale];
+
   const [activeItem, setActiveItem] = useState<PublicMenuItemDTO | null>(null);
   const [addedToast, setAddedToast] = useState<string | null>(null);
 
@@ -38,19 +47,27 @@ export function CategoryDetailClient({
     return () => clearTimeout(timer);
   }, [addedToast]);
 
+  const categoryTitle = category
+    ? localizeText(category.name, category.nameEn, locale)
+    : t.defaultCategoryTitle;
+  const categoryDesc = category
+    ? localizeOptionalText(category.description, category.descriptionEn, locale)
+    : null;
+
   return (
     <div className="pb-28">
       <CustomerHeader
         restaurant={data.restaurant}
         backHref={`/r/${slug}`}
-        pageTitle={category?.name ?? "หมวดหมู่"}
+        pageTitle={category?.name ?? t.defaultCategoryTitle}
+        pageTitleEn={category?.nameEn ?? t.defaultCategoryTitle}
       />
 
       {addedToast && (
         <div className="pointer-events-none fixed inset-x-0 top-16 z-40 flex justify-center px-4">
           <div className="flex items-center gap-2 rounded-full bg-[#1f1a17]/95 px-4 py-2 text-xs font-bold text-white shadow-lg">
             <CheckCircle2 className="h-4 w-4 text-[#4ade80]" />
-            <span>เพิ่ม &ldquo;{addedToast}&rdquo; ลงตะกร้าแล้ว</span>
+            <span>{t.addedToCartToast(addedToast)}</span>
           </div>
         </div>
       )}
@@ -62,7 +79,7 @@ export function CategoryDetailClient({
             prefetch={true}
             className="shrink-0 rounded-full border border-[#e8ded1] bg-white px-4 py-2 text-xs font-bold text-[#1f1a17] transition hover:bg-[#f3ece1] active:scale-[0.97]"
           >
-            เมนูทั้งหมด
+            {t.allMenuTab}
           </Link>
           {data.categories.map((cat) => (
             <Link
@@ -75,31 +92,29 @@ export function CategoryDetailClient({
                   : "border border-[#e8ded1] bg-white text-[#1f1a17] hover:bg-[#f3ece1]"
               }`}
             >
-              {cat.name}
+              {localizeText(cat.name, cat.nameEn, locale)}
             </Link>
           ))}
         </div>
 
         <div className="mt-4">
-          <h2 className="text-xl font-bold text-[#1f1a17]">
-            {category?.name ?? "หมวดหมู่"}
-          </h2>
-          {category?.description && (
-            <p className="mt-1 text-xs text-[#685d54]">{category.description}</p>
+          <h2 className="text-xl font-bold text-[#1f1a17]">{categoryTitle}</h2>
+          {categoryDesc && (
+            <p className="mt-1 text-xs text-[#685d54]">{categoryDesc}</p>
           )}
         </div>
 
         {categoryItems.length === 0 ? (
           <div className="mt-6 rounded-2xl border border-[#e8ded1] bg-white p-8 text-center">
             <p className="text-sm font-semibold text-[#1f1a17]">
-              ยังไม่มีรายการอาหารในหมวดหมู่นี้
+              {t.emptyCategoryTitle}
             </p>
             <Link
               href={`/r/${slug}`}
               prefetch={true}
               className="mt-4 inline-block rounded-xl bg-[#c84b31] px-4 py-2 text-xs font-bold text-white"
             >
-              กลับหน้าเมนูหลัก
+              {t.backToMainMenu}
             </Link>
           </div>
         ) : (
@@ -122,6 +137,7 @@ export function CategoryDetailClient({
           slug={slug}
           item={activeItem}
           categoryName={category?.name}
+          categoryNameEn={category?.nameEn}
           currencySymbol={data.restaurant.currencySymbol}
           onClose={() => setActiveItem(null)}
           onAdded={(itemName) => {

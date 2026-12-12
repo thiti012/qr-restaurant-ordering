@@ -5,6 +5,7 @@ import type { OptionType, SelectionType } from "../../../db/schema";
 
 export interface EditableOptionValue {
   name: string;
+  nameEn?: string | null;
   priceDelta: number;
   isDefault: boolean;
   isAvailable: boolean;
@@ -13,6 +14,7 @@ export interface EditableOptionValue {
 
 export interface EditableOptionGroup {
   name: string;
+  nameEn?: string | null;
   optionType: OptionType;
   selectionType: SelectionType;
   isRequired: boolean;
@@ -36,6 +38,7 @@ export function OptionGroupEditor({
         ...options,
         {
           name: "เลือกเนื้อสัตว์",
+          nameEn: "Choose Protein",
           optionType: "protein",
           selectionType: "single",
           isRequired: true,
@@ -43,9 +46,30 @@ export function OptionGroupEditor({
           maxSelect: 1,
           sortOrder,
           values: [
-            { name: "หมูสับ", priceDelta: 0, isDefault: true, isAvailable: true, sortOrder: 1 },
-            { name: "ไก่", priceDelta: 0, isDefault: false, isAvailable: true, sortOrder: 2 },
-            { name: "เนื้อตุ๋น", priceDelta: 25, isDefault: false, isAvailable: true, sortOrder: 3 },
+            {
+              name: "หมูสับ",
+              nameEn: "Minced Pork",
+              priceDelta: 0,
+              isDefault: true,
+              isAvailable: true,
+              sortOrder: 1,
+            },
+            {
+              name: "ไก่",
+              nameEn: "Chicken",
+              priceDelta: 0,
+              isDefault: false,
+              isAvailable: true,
+              sortOrder: 2,
+            },
+            {
+              name: "เนื้อตุ๋น",
+              nameEn: "Braised Beef",
+              priceDelta: 25,
+              isDefault: false,
+              isAvailable: true,
+              sortOrder: 3,
+            },
           ],
         },
       ]);
@@ -57,6 +81,7 @@ export function OptionGroupEditor({
         ...options,
         {
           name: "ระดับความเผ็ด",
+          nameEn: "Spice Level",
           optionType: "spice",
           selectionType: "single",
           isRequired: true,
@@ -64,10 +89,38 @@ export function OptionGroupEditor({
           maxSelect: 1,
           sortOrder,
           values: [
-            { name: "ไม่เผ็ด", priceDelta: 0, isDefault: false, isAvailable: true, sortOrder: 1 },
-            { name: "เผ็ดน้อย", priceDelta: 0, isDefault: false, isAvailable: true, sortOrder: 2 },
-            { name: "เผ็ดกลาง", priceDelta: 0, isDefault: true, isAvailable: true, sortOrder: 3 },
-            { name: "เผ็ดมาก", priceDelta: 0, isDefault: false, isAvailable: true, sortOrder: 4 },
+            {
+              name: "ไม่เผ็ด",
+              nameEn: "Not Spicy",
+              priceDelta: 0,
+              isDefault: false,
+              isAvailable: true,
+              sortOrder: 1,
+            },
+            {
+              name: "เผ็ดน้อย",
+              nameEn: "Mild",
+              priceDelta: 0,
+              isDefault: false,
+              isAvailable: true,
+              sortOrder: 2,
+            },
+            {
+              name: "เผ็ดกลาง",
+              nameEn: "Medium Spicy",
+              priceDelta: 0,
+              isDefault: true,
+              isAvailable: true,
+              sortOrder: 3,
+            },
+            {
+              name: "เผ็ดมาก",
+              nameEn: "Very Spicy",
+              priceDelta: 0,
+              isDefault: false,
+              isAvailable: true,
+              sortOrder: 4,
+            },
           ],
         },
       ]);
@@ -78,6 +131,7 @@ export function OptionGroupEditor({
       ...options,
       {
         name: "เครื่องเคียง / เพิ่มเติม",
+        nameEn: "Side Dishes / Add-ons",
         optionType: "addon",
         selectionType: "multiple",
         isRequired: false,
@@ -85,9 +139,30 @@ export function OptionGroupEditor({
         maxSelect: 5,
         sortOrder,
         values: [
-          { name: "เพิ่มเส้นขนมจีน", priceDelta: 15, isDefault: false, isAvailable: true, sortOrder: 1 },
-          { name: "ไข่ต้มยางมะตูม", priceDelta: 15, isDefault: false, isAvailable: true, sortOrder: 2 },
-          { name: "แคบหมูกรอบ", priceDelta: 20, isDefault: false, isAvailable: true, sortOrder: 3 },
+          {
+            name: "เพิ่มเส้นขนมจีน",
+            nameEn: "Extra Rice Noodles",
+            priceDelta: 15,
+            isDefault: false,
+            isAvailable: true,
+            sortOrder: 1,
+          },
+          {
+            name: "ไข่ต้มยางมะตูม",
+            nameEn: "Soft-Boiled Egg",
+            priceDelta: 15,
+            isDefault: false,
+            isAvailable: true,
+            sortOrder: 2,
+          },
+          {
+            name: "แคบหมูกรอบ",
+            nameEn: "Crispy Pork Rinds",
+            priceDelta: 20,
+            isDefault: false,
+            isAvailable: true,
+            sortOrder: 3,
+          },
         ],
       },
     ]);
@@ -120,6 +195,7 @@ export function OptionGroupEditor({
       ...grp.values,
       {
         name: "",
+        nameEn: "",
         priceDelta: 0,
         isDefault: false,
         isAvailable: true,
@@ -203,8 +279,15 @@ export function OptionGroupEditor({
                   required
                   value={grp.name}
                   onChange={(e) => updateGroup(gIdx, { name: e.target.value })}
-                  placeholder="ชื่อกลุ่มตัวเลือก"
-                  className="h-9 min-w-[160px] flex-1 rounded-lg border border-[#e8ded1] bg-white px-3 text-xs font-bold"
+                  placeholder="ชื่อกลุ่มตัวเลือก (ไทย)"
+                  className="h-9 min-w-[140px] flex-1 rounded-lg border border-[#e8ded1] bg-white px-3 text-xs font-bold"
+                />
+                <input
+                  type="text"
+                  value={grp.nameEn ?? ""}
+                  onChange={(e) => updateGroup(gIdx, { nameEn: e.target.value })}
+                  placeholder="Option Group (EN)"
+                  className="h-9 min-w-[140px] flex-1 rounded-lg border border-[#e8ded1] bg-white px-3 text-xs"
                 />
 
                 <select
@@ -284,8 +367,17 @@ export function OptionGroupEditor({
                       onChange={(e) =>
                         updateValue(gIdx, vIdx, { name: e.target.value })
                       }
-                      placeholder="ชื่อตัวเลือกย่อย"
-                      className="h-8 min-w-[140px] flex-1 rounded-lg border border-[#e8ded1] bg-white px-2.5 text-xs"
+                      placeholder="ชื่อตัวเลือกย่อย (ไทย)"
+                      className="h-8 min-w-[130px] flex-1 rounded-lg border border-[#e8ded1] bg-white px-2.5 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={val.nameEn ?? ""}
+                      onChange={(e) =>
+                        updateValue(gIdx, vIdx, { nameEn: e.target.value })
+                      }
+                      placeholder="Option value (EN)"
+                      className="h-8 min-w-[130px] flex-1 rounded-lg border border-[#e8ded1] bg-white px-2.5 text-xs"
                     />
                     <div className="flex items-center gap-1">
                       <span className="text-[11px] text-[#685d54]">+฿</span>

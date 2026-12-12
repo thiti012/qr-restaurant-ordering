@@ -30,6 +30,7 @@ export function timingSafeTokenEqual(a: string, b: string): boolean {
 export interface PreloadedRestaurantMeta {
   id: string;
   name: string;
+  nameEn?: string | null;
   slug: string;
   currencySymbol?: string;
 }
@@ -43,8 +44,10 @@ type RawOrderItemOptionJson = {
   optionId: string | null;
   optionValueId: string | null;
   optionNameSnapshot: string;
+  optionNameEnSnapshot?: string | null;
   optionTypeSnapshot: OptionType;
   valueNameSnapshot: string;
+  valueNameEnSnapshot?: string | null;
   priceDeltaSnapshot: number | string;
 };
 
@@ -52,6 +55,7 @@ type RawOrderItemJson = {
   id: string;
   menuItemId: string | null;
   itemNameSnapshot: string;
+  itemNameEnSnapshot?: string | null;
   basePriceSnapshot: number | string;
   optionsTotalSnapshot: number | string;
   unitPriceSnapshot: number | string;
@@ -64,6 +68,7 @@ type RawOrderItemJson = {
 type RawRestaurantMetaJson = {
   id: string;
   name: string;
+  nameEn?: string | null;
   slug: string;
   currencySymbol: string;
 };
@@ -87,6 +92,7 @@ type OrderCteRow = {
   created_at: Date | string;
   updated_at: Date | string;
   restaurant_name: string | null;
+  restaurant_name_en: string | null;
   restaurant_slug: string | null;
   currency_symbol: string | null;
   items: RawOrderItemJson[] | string | null;
@@ -124,6 +130,7 @@ function mapRawItems(
     id: item.id,
     menuItemId: item.menuItemId,
     itemNameSnapshot: item.itemNameSnapshot,
+    itemNameEnSnapshot: item.itemNameEnSnapshot ?? null,
     basePriceSnapshot: toNumber(item.basePriceSnapshot),
     optionsTotalSnapshot: toNumber(item.optionsTotalSnapshot),
     unitPriceSnapshot: toNumber(item.unitPriceSnapshot),
@@ -136,8 +143,10 @@ function mapRawItems(
         optionId: opt.optionId,
         optionValueId: opt.optionValueId,
         optionNameSnapshot: opt.optionNameSnapshot,
+        optionNameEnSnapshot: opt.optionNameEnSnapshot ?? null,
         optionTypeSnapshot: opt.optionTypeSnapshot,
         valueNameSnapshot: opt.valueNameSnapshot,
+        valueNameEnSnapshot: opt.valueNameEnSnapshot ?? null,
         priceDeltaSnapshot: toNumber(opt.priceDeltaSnapshot),
       }),
     ),
@@ -149,6 +158,7 @@ function mapCteRowToOrderDTO(row: OrderCteRow): OrderDTO {
     id: row.id,
     restaurantId: row.restaurant_id,
     restaurantName: row.restaurant_name ?? undefined,
+    restaurantNameEn: row.restaurant_name_en ?? null,
     restaurantSlug: row.restaurant_slug ?? undefined,
     currencySymbol: row.currency_symbol ?? "฿",
     orderNumber: row.order_number,
@@ -198,6 +208,7 @@ export async function hydrateOrders(
     restMap.set(preloadedRest.id, {
       id: preloadedRest.id,
       name: preloadedRest.name,
+      nameEn: preloadedRest.nameEn ?? null,
       slug: preloadedRest.slug,
       currencySymbol: preloadedRest.currencySymbol ?? "฿",
     });
@@ -212,8 +223,10 @@ export async function hydrateOrders(
               'optionId', oio.option_id,
               'optionValueId', oio.option_value_id,
               'optionNameSnapshot', oio.option_name_snapshot,
+              'optionNameEnSnapshot', to_jsonb(oio)->>'option_name_en_snapshot',
               'optionTypeSnapshot', oio.option_type_snapshot,
               'valueNameSnapshot', oio.value_name_snapshot,
+              'valueNameEnSnapshot', to_jsonb(oio)->>'value_name_en_snapshot',
               'priceDeltaSnapshot', oio.price_delta_snapshot::text
             )
             ORDER BY oio.created_at ASC, oio.id ASC
@@ -231,6 +244,7 @@ export async function hydrateOrders(
               'id', oi.id,
               'menuItemId', oi.menu_item_id,
               'itemNameSnapshot', oi.item_name_snapshot,
+              'itemNameEnSnapshot', to_jsonb(oi)->>'item_name_en_snapshot',
               'basePriceSnapshot', oi.base_price_snapshot::text,
               'optionsTotalSnapshot', oi.options_total_snapshot::text,
               'unitPriceSnapshot', oi.unit_price_snapshot::text,
@@ -279,8 +293,10 @@ export async function hydrateOrders(
               'optionId', oio.option_id,
               'optionValueId', oio.option_value_id,
               'optionNameSnapshot', oio.option_name_snapshot,
+              'optionNameEnSnapshot', to_jsonb(oio)->>'option_name_en_snapshot',
               'optionTypeSnapshot', oio.option_type_snapshot,
               'valueNameSnapshot', oio.value_name_snapshot,
+              'valueNameEnSnapshot', to_jsonb(oio)->>'value_name_en_snapshot',
               'priceDeltaSnapshot', oio.price_delta_snapshot::text
             )
             ORDER BY oio.created_at ASC, oio.id ASC
@@ -298,6 +314,7 @@ export async function hydrateOrders(
               'id', oi.id,
               'menuItemId', oi.menu_item_id,
               'itemNameSnapshot', oi.item_name_snapshot,
+              'itemNameEnSnapshot', to_jsonb(oi)->>'item_name_en_snapshot',
               'basePriceSnapshot', oi.base_price_snapshot::text,
               'optionsTotalSnapshot', oi.options_total_snapshot::text,
               'unitPriceSnapshot', oi.unit_price_snapshot::text,
@@ -317,6 +334,7 @@ export async function hydrateOrders(
         SELECT
           r.id,
           r.name,
+          to_jsonb(r)->>'name_en' AS name_en,
           r.slug,
           COALESCE(rs.currency_symbol, '฿') AS currency_symbol
         FROM restaurants r
@@ -338,6 +356,7 @@ export async function hydrateOrders(
               jsonb_build_object(
                 'id', r.id,
                 'name', r.name,
+                'nameEn', r.name_en,
                 'slug', r.slug,
                 'currencySymbol', r.currency_symbol
               )
@@ -368,6 +387,7 @@ export async function hydrateOrders(
       id: o.id,
       restaurantId: o.restaurantId,
       restaurantName: rest?.name,
+      restaurantNameEn: rest?.nameEn ?? null,
       restaurantSlug: rest?.slug,
       currencySymbol: rest?.currencySymbol ?? "฿",
       orderNumber: o.orderNumber,
@@ -416,6 +436,7 @@ export async function getOrderDetailById(
         o.created_at,
         o.updated_at,
         r.name AS restaurant_name,
+        to_jsonb(r)->>'name_en' AS restaurant_name_en,
         r.slug AS restaurant_slug,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol
       FROM orders o
@@ -435,8 +456,10 @@ export async function getOrderDetailById(
             'optionId', oio.option_id,
             'optionValueId', oio.option_value_id,
             'optionNameSnapshot', oio.option_name_snapshot,
+            'optionNameEnSnapshot', to_jsonb(oio)->>'option_name_en_snapshot',
             'optionTypeSnapshot', oio.option_type_snapshot,
             'valueNameSnapshot', oio.value_name_snapshot,
+            'valueNameEnSnapshot', to_jsonb(oio)->>'value_name_en_snapshot',
             'priceDeltaSnapshot', oio.price_delta_snapshot::text
           )
           ORDER BY oio.created_at ASC, oio.id ASC
@@ -454,6 +477,7 @@ export async function getOrderDetailById(
             'id', oi.id,
             'menuItemId', oi.menu_item_id,
             'itemNameSnapshot', oi.item_name_snapshot,
+            'itemNameEnSnapshot', to_jsonb(oi)->>'item_name_en_snapshot',
             'basePriceSnapshot', oi.base_price_snapshot::text,
             'optionsTotalSnapshot', oi.options_total_snapshot::text,
             'unitPriceSnapshot', oi.unit_price_snapshot::text,
@@ -514,6 +538,7 @@ export async function getPublicOrderById(
         o.created_at,
         o.updated_at,
         r.name AS restaurant_name,
+        to_jsonb(r)->>'name_en' AS restaurant_name_en,
         r.slug AS restaurant_slug,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol
       FROM orders o
@@ -535,8 +560,10 @@ export async function getPublicOrderById(
             'optionId', oio.option_id,
             'optionValueId', oio.option_value_id,
             'optionNameSnapshot', oio.option_name_snapshot,
+            'optionNameEnSnapshot', to_jsonb(oio)->>'option_name_en_snapshot',
             'optionTypeSnapshot', oio.option_type_snapshot,
             'valueNameSnapshot', oio.value_name_snapshot,
+            'valueNameEnSnapshot', to_jsonb(oio)->>'value_name_en_snapshot',
             'priceDeltaSnapshot', oio.price_delta_snapshot::text
           )
           ORDER BY oio.created_at ASC, oio.id ASC
@@ -554,6 +581,7 @@ export async function getPublicOrderById(
             'id', oi.id,
             'menuItemId', oi.menu_item_id,
             'itemNameSnapshot', oi.item_name_snapshot,
+            'itemNameEnSnapshot', to_jsonb(oi)->>'item_name_en_snapshot',
             'basePriceSnapshot', oi.base_price_snapshot::text,
             'optionsTotalSnapshot', oi.options_total_snapshot::text,
             'unitPriceSnapshot', oi.unit_price_snapshot::text,
@@ -624,6 +652,7 @@ export async function getPublicOrdersBatch(
         o.created_at,
         o.updated_at,
         r.name AS restaurant_name,
+        to_jsonb(r)->>'name_en' AS restaurant_name_en,
         r.slug AS restaurant_slug,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol
       FROM orders o
@@ -644,8 +673,10 @@ export async function getPublicOrdersBatch(
             'optionId', oio.option_id,
             'optionValueId', oio.option_value_id,
             'optionNameSnapshot', oio.option_name_snapshot,
+            'optionNameEnSnapshot', to_jsonb(oio)->>'option_name_en_snapshot',
             'optionTypeSnapshot', oio.option_type_snapshot,
             'valueNameSnapshot', oio.value_name_snapshot,
+            'valueNameEnSnapshot', to_jsonb(oio)->>'value_name_en_snapshot',
             'priceDeltaSnapshot', oio.price_delta_snapshot::text
           )
           ORDER BY oio.created_at ASC, oio.id ASC
@@ -663,6 +694,7 @@ export async function getPublicOrdersBatch(
             'id', oi.id,
             'menuItemId', oi.menu_item_id,
             'itemNameSnapshot', oi.item_name_snapshot,
+            'itemNameEnSnapshot', to_jsonb(oi)->>'item_name_en_snapshot',
             'basePriceSnapshot', oi.base_price_snapshot::text,
             'optionsTotalSnapshot', oi.options_total_snapshot::text,
             'unitPriceSnapshot', oi.unit_price_snapshot::text,

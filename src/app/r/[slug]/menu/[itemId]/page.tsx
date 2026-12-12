@@ -27,11 +27,13 @@ export default async function MenuItemDetailPage({
         restaurant={data.restaurant}
         backHref={`/r/${slug}`}
         pageTitle={data.item.name}
+        pageTitleEn={data.item.nameEn}
       />
       <FoodCustomizer
         slug={slug}
         item={data.item}
         categoryName={data.category?.name}
+        categoryNameEn={data.category?.nameEn}
         currencySymbol={data.restaurant.currencySymbol}
       />
     </div>

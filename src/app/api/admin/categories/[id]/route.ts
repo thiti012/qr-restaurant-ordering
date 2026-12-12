@@ -47,8 +47,14 @@ export async function PATCH(
     .update(categories)
     .set({
       ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+      ...(parsed.data.nameEn !== undefined
+        ? { nameEn: parsed.data.nameEn?.trim() || null }
+        : {}),
       ...(parsed.data.description !== undefined
-        ? { description: parsed.data.description }
+        ? { description: parsed.data.description?.trim() || null }
+        : {}),
+      ...(parsed.data.descriptionEn !== undefined
+        ? { descriptionEn: parsed.data.descriptionEn?.trim() || null }
         : {}),
       ...(parsed.data.sortOrder !== undefined
         ? { sortOrder: parsed.data.sortOrder }

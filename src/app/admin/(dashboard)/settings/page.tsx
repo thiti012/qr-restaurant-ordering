@@ -10,10 +10,13 @@ export default function AdminSettingsPage() {
   const [testingLine, setTestingLine] = useState(false);
 
   const [name, setName] = useState("");
+  const [nameEn, setNameEn] = useState("");
   const [description, setDescription] = useState("");
+  const [descriptionEn, setDescriptionEn] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [addressEn, setAddressEn] = useState("");
 
   const [lineEnabled, setLineEnabled] = useState(false);
   const [lineTargetId, setLineTargetId] = useState("");
@@ -37,10 +40,13 @@ export default function AdminSettingsPage() {
       if (!res.ok) return;
       const data = await res.json();
       setName(data.restaurant.name ?? "");
+      setNameEn(data.restaurant.nameEn ?? "");
       setDescription(data.restaurant.description ?? "");
+      setDescriptionEn(data.restaurant.descriptionEn ?? "");
       setLogoUrl(data.restaurant.logoUrl ?? "");
       setPhone(data.restaurant.phone ?? "");
       setAddress(data.restaurant.address ?? "");
+      setAddressEn(data.restaurant.addressEn ?? "");
 
       setLineEnabled(Boolean(data.settings.lineEnabled));
       setLineTargetId(data.settings.lineTargetId ?? "");
@@ -98,10 +104,13 @@ export default function AdminSettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
+          nameEn: nameEn.trim() || null,
           description: description.trim() || null,
+          descriptionEn: descriptionEn.trim() || null,
           logoUrl: logoUrl.trim() || null,
           phone: phone.trim() || null,
           address: address.trim() || null,
+          addressEn: addressEn.trim() || null,
           lineEnabled,
           lineTargetId: lineTargetId.trim() || null,
           lineChannelAccessToken: newLineToken.trim() || null,
@@ -188,7 +197,7 @@ export default function AdminSettingsPage() {
               <img
                 src={logoUrl}
                 alt="Restaurant Logo"
-                className="h-20 w-20 rounded-2xl border border-[#e8ded1] object-cover bg-[#faf7f2]"
+                className="h-20 w-20 rounded-2xl border border-[#e8ded1] bg-[#faf7f2] object-cover"
               />
             ) : (
               <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-dashed border-[#e8ded1] bg-[#faf7f2] text-xs text-[#685d54]">
@@ -221,7 +230,7 @@ export default function AdminSettingsPage() {
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-[#1f1a17]">
-                ชื่อร้านอาหาร *
+                ชื่อร้านอาหาร (ไทย) *
               </label>
               <input
                 type="text"
@@ -233,6 +242,47 @@ export default function AdminSettingsPage() {
             </div>
             <div>
               <label className="block text-xs font-bold text-[#1f1a17]">
+                ชื่อร้านอาหาร (English - ไม่บังคับ)
+              </label>
+              <input
+                type="text"
+                value={nameEn}
+                onChange={(e) => setNameEn(e.target.value)}
+                placeholder="e.g. Baan Rao Kanom Jeen"
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                คำแนะนำร้าน (ไทย)
+              </label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                คำแนะนำร้าน (English - ไม่บังคับ)
+              </label>
+              <textarea
+                rows={2}
+                value={descriptionEn}
+                onChange={(e) => setDescriptionEn(e.target.value)}
+                placeholder="English restaurant description"
+                className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
                 เบอร์โทรติดต่อ
               </label>
               <input
@@ -242,30 +292,29 @@ export default function AdminSettingsPage() {
                 className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
               />
             </div>
-          </div>
-
-          <div className="mt-3">
-            <label className="block text-xs font-bold text-[#1f1a17]">
-              คำแนะนำร้าน
-            </label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="mt-3">
-            <label className="block text-xs font-bold text-[#1f1a17]">
-              ที่อยู่ร้าน
-            </label>
-            <input
-              type="text"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
-            />
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                ที่อยู่ร้าน (ไทย)
+              </label>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#1f1a17]">
+                ที่อยู่ร้าน (English)
+              </label>
+              <input
+                type="text"
+                value={addressEn}
+                onChange={(e) => setAddressEn(e.target.value)}
+                placeholder="English address"
+                className="mt-1 h-10 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-sm"
+              />
+            </div>
           </div>
         </section>
 

@@ -11,6 +11,7 @@ import {
   type SelectionType,
 } from "../../db/schema";
 import { runAfterResponse } from "./cache";
+import { ensureEnglishTranslationSchema } from "./ensure-schema";
 import { sendOrderLineNotification } from "./line";
 import { getOrderDetailById, isValidUuid } from "./order-queries";
 import type { OrderDTO } from "./order-types";
@@ -72,6 +73,8 @@ export async function createCustomerOrder(
   slug: string,
   input: CreateOrderInput,
 ): Promise<{ order: OrderDTO; reused: boolean }> {
+  await ensureEnglishTranslationSchema();
+
   // Single preflight query: active restaurant + currency symbol + idempotency check
   const [preflight] = await db
     .select({

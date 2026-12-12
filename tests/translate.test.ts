@@ -9,6 +9,10 @@ import { POST as createCategoryHandler } from "../src/app/api/admin/categories/r
 import { PATCH as patchCategoryHandler } from "../src/app/api/admin/categories/[id]/route";
 import { POST as createMenuItemHandler } from "../src/app/api/admin/menu-items/route";
 import { PATCH as patchMenuItemHandler } from "../src/app/api/admin/menu-items/[id]/route";
+import {
+  ensureEnglishTranslationSchema,
+  resetEnsureSchemaCache,
+} from "../src/lib/ensure-schema";
 import { resetRateLimit } from "../src/lib/rate-limit";
 import {
   clearTranslationCache,
@@ -378,5 +382,15 @@ describe("Auto Thai-to-English Translation Engine & APIs", () => {
     expect(itemPatchRes.status).toBe(200);
     const itemPatchBody = await itemPatchRes.json();
     expect(itemPatchBody.item.nameEn).toContain("Som Tum Thai");
+  });
+
+  it("ensures English translation DB schema idempotently across cache resets", async () => {
+    resetEnsureSchemaCache();
+    const first = await ensureEnglishTranslationSchema();
+    expect(first).toBe(true);
+
+    resetEnsureSchemaCache();
+    const second = await ensureEnglishTranslationSchema();
+    expect(second).toBe(true);
   });
 });

@@ -33,6 +33,7 @@ export default function AdminMenuPage() {
   const [editCatDesc, setEditCatDesc] = useState("");
   const [editCatDescEn, setEditCatDescEn] = useState("");
   const [savingCat, setSavingCat] = useState(false);
+  const [addingCat, setAddingCat] = useState(false);
   const [translatingCat, setTranslatingCat] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -41,48 +42,74 @@ export default function AdminMenuPage() {
         fetch("/api/admin/categories", { cache: "no-store" }),
         fetch("/api/admin/menu-items", { cache: "no-store" }),
       ]);
+      const [catData, itemData] = await Promise.all([
+        catRes.json().catch(() => ({})),
+        itemRes.json().catch(() => ({})),
+      ]);
       if (catRes.ok) {
-        const catData = await catRes.json();
         setCategories(catData.categories ?? []);
       }
       if (itemRes.ok) {
-        const itemData = await itemRes.json();
         setItems(itemData.items ?? []);
       }
+      if (!catRes.ok || !itemRes.ok) {
+        setCatError(
+          catData.error ||
+            itemData.error ||
+            "โหลดข้อมูลเมนูไม่สำเร็จ กรุณารีเฟรชหน้าใหม่อีกครั้ง",
+        );
+      }
+    } catch {
+      setCatError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อโหลดข้อมูลเมนูได้");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadAll();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadAll();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadAll]);
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCategoryName.trim()) return;
+    if (!newCategoryName.trim() || addingCat) return;
+    setAddingCat(true);
     setCatError(null);
 
-    const res = await fetch("/api/admin/categories", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newCategoryName.trim(),
-        nameEn: newCategoryNameEn.trim() || null,
-        description: newCategoryDesc.trim() || null,
-        sortOrder: categories.length + 1,
-        isActive: true,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setCatError(data.error || "เพิ่มหมวดหมู่ไม่สำเร็จ");
-      return;
+    try {
+      const res = await fetch("/api/admin/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newCategoryName.trim(),
+          nameEn: newCategoryNameEn.trim() || null,
+          description: newCategoryDesc.trim() || null,
+          sortOrder: categories.length + 1,
+          isActive: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCatError(data.error || "เพิ่มหมวดหมู่ไม่สำเร็จ");
+        return;
+      }
+      setNewCategoryName("");
+      setNewCategoryNameEn("");
+      setNewCategoryDesc("");
+      loadAll();
+    } catch {
+      setCatError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อเพิ่มหมวดหมู่ได้");
+    } finally {
+      setAddingCat(false);
     }
-    setNewCategoryName("");
-    setNewCategoryNameEn("");
-    setNewCategoryDesc("");
-    loadAll();
   };
 
   const openEditCategory = (cat: AdminCategoryItem) => {
@@ -111,13 +138,15 @@ export default function AdminMenuPage() {
           descriptionEn: editCatDescEn.trim() || null,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setCatError(data.error || "บันทึกหมวดหมู่ไม่สำเร็จ");
         return;
       }
       setEditingCategory(null);
       loadAll();
+    } catch {
+      setCatError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อบันทึกหมวดหมู่ได้");
     } finally {
       setSavingCat(false);
     }
@@ -203,15 +232,19 @@ export default function AdminMenuPage() {
 
   const handleDeleteCategory = async (cat: AdminCategoryItem) => {
     setCatError(null);
-    const res = await fetch(`/api/admin/categories/${cat.id}`, {
-      method: "DELETE",
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setCatError(data.error || "ลบหมวดหมู่ไม่สำเร็จ");
-      return;
+    try {
+      const res = await fetch(`/api/admin/categories/${cat.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCatError(data.error || "ลบหมวดหมู่ไม่สำเร็จ");
+        return;
+      }
+      loadAll();
+    } catch {
+      setCatError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อลบหมวดหมู่ได้");
     }
-    loadAll();
   };
 
   const handleToggleAvailability = async (item: AdminMenuItem) => {
@@ -312,9 +345,10 @@ export default function AdminMenuPage() {
           />
           <button
             type="submit"
-            className="h-10 rounded-xl bg-[#1f1a17] px-4 text-xs font-bold text-white hover:bg-[#332c28]"
+            disabled={addingCat}
+            className="h-10 rounded-xl bg-[#1f1a17] px-4 text-xs font-bold text-white hover:bg-[#332c28] disabled:opacity-60"
           >
-            + เพิ่มหมวดหมู่
+            {addingCat ? "กำลังเพิ่ม..." : "+ เพิ่มหมวดหมู่"}
           </button>
         </form>
 

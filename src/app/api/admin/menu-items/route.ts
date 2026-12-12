@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { invalidatePublicMenuCache } from "@/lib/cache";
 import { categories, db, menuItems } from "@/lib/db";
+import { ensureEnglishTranslationSchema } from "@/lib/ensure-schema";
 import { toDecimalString, toSatang } from "@/lib/pricing";
 import { menuItemCreateSchema } from "@/lib/validators/admin";
 import {
@@ -19,11 +20,20 @@ export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
-  const items = await loadAdminMenuItems(auth.admin.restaurant.id);
-  return NextResponse.json(
-    { items },
-    { status: 200, headers: NO_STORE_HEADERS },
-  );
+  try {
+    await ensureEnglishTranslationSchema();
+    const items = await loadAdminMenuItems(auth.admin.restaurant.id);
+    return NextResponse.json(
+      { items },
+      { status: 200, headers: NO_STORE_HEADERS },
+    );
+  } catch (err) {
+    console.error("GET /api/admin/menu-items error:", err);
+    return NextResponse.json(
+      { error: "ไม่สามารถโหลดรายการอาหารได้ กรุณาลองใหม่อีกครั้ง" },
+      { status: 500, headers: NO_STORE_HEADERS },
+    );
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -48,75 +58,85 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Verify category belongs to this restaurant
-  const [cat] = await db
-    .select({ id: categories.id })
-    .from(categories)
-    .where(
-      and(
-        eq(categories.id, parsed.data.categoryId),
-        eq(categories.restaurantId, auth.admin.restaurant.id),
-      ),
-    )
-    .limit(1);
+  try {
+    await ensureEnglishTranslationSchema();
 
-  if (!cat) {
-    return NextResponse.json(
-      { error: "ไม่พบหมวดหมู่ที่เลือก" },
-      { status: 400, headers: NO_STORE_HEADERS },
-    );
-  }
+    // Verify category belongs to this restaurant
+    const [cat] = await db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(
+        and(
+          eq(categories.id, parsed.data.categoryId),
+          eq(categories.restaurantId, auth.admin.restaurant.id),
+        ),
+      )
+      .limit(1);
 
-  const enriched = await autoFillMenuItemCreateEnglish(parsed.data);
+    if (!cat) {
+      return NextResponse.json(
+        { error: "ไม่พบหมวดหมู่ที่เลือก" },
+        { status: 400, headers: NO_STORE_HEADERS },
+      );
+    }
 
-  const itemValues = {
-    restaurantId: auth.admin.restaurant.id,
-    categoryId: enriched.categoryId,
-    name: enriched.name,
-    nameEn: enriched.nameEn?.trim() || null,
-    description: enriched.description?.trim() || null,
-    descriptionEn: enriched.descriptionEn?.trim() || null,
-    imageUrl: enriched.imageUrl || null,
-    basePrice: toDecimalString(toSatang(enriched.basePrice)),
-    isAvailable: enriched.isAvailable,
-    sortOrder: enriched.sortOrder,
-  };
+    const enriched = await autoFillMenuItemCreateEnglish(parsed.data);
 
-  let createdId: string;
-  const resolvedOptions = enriched.options ?? [];
-  if (resolvedOptions.length === 0) {
-    const [insertedItem] = await db
-      .insert(menuItems)
-      .values(itemValues)
-      .returning({ id: menuItems.id });
-    createdId = insertedItem.id;
-  } else {
-    createdId = await db.transaction(async (tx) => {
-      const [insertedItem] = await tx
+    const itemValues = {
+      restaurantId: auth.admin.restaurant.id,
+      categoryId: enriched.categoryId,
+      name: enriched.name,
+      nameEn: enriched.nameEn?.trim() || null,
+      description: enriched.description?.trim() || null,
+      descriptionEn: enriched.descriptionEn?.trim() || null,
+      imageUrl: enriched.imageUrl || null,
+      basePrice: toDecimalString(toSatang(enriched.basePrice)),
+      isAvailable: enriched.isAvailable,
+      sortOrder: enriched.sortOrder,
+    };
+
+    let createdId: string;
+    const resolvedOptions = enriched.options ?? [];
+    if (resolvedOptions.length === 0) {
+      const [insertedItem] = await db
         .insert(menuItems)
         .values(itemValues)
         .returning({ id: menuItems.id });
+      createdId = insertedItem.id;
+    } else {
+      createdId = await db.transaction(async (tx) => {
+        const [insertedItem] = await tx
+          .insert(menuItems)
+          .values(itemValues)
+          .returning({ id: menuItems.id });
 
-      await insertMenuOptionsBatch(
-        tx,
-        auth.admin.restaurant.id,
-        insertedItem.id,
-        resolvedOptions,
-      );
+        await insertMenuOptionsBatch(
+          tx,
+          auth.admin.restaurant.id,
+          insertedItem.id,
+          resolvedOptions,
+        );
 
-      return insertedItem.id;
-    });
+        return insertedItem.id;
+      });
+    }
+
+    invalidatePublicMenuCache(auth.admin.restaurant.slug);
+
+    const created = await loadAdminMenuItemById(
+      auth.admin.restaurant.id,
+      createdId,
+    );
+
+    return NextResponse.json(
+      { item: created },
+      { status: 201, headers: NO_STORE_HEADERS },
+    );
+  } catch (err) {
+    console.error("POST /api/admin/menu-items error:", err);
+    return NextResponse.json(
+      { error: "ไม่สามารถเพิ่มเมนูอาหารได้ กรุณาลองใหม่อีกครั้ง" },
+      { status: 500, headers: NO_STORE_HEADERS },
+    );
   }
-
-  invalidatePublicMenuCache(auth.admin.restaurant.slug);
-
-  const created = await loadAdminMenuItemById(
-    auth.admin.restaurant.id,
-    createdId,
-  );
-
-  return NextResponse.json(
-    { item: created },
-    { status: 201, headers: NO_STORE_HEADERS },
-  );
 }

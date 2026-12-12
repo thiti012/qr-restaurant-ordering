@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { normalizeDatabaseUrl, pool } from "@/lib/db";
+import { ensureEnglishTranslationSchema } from "@/lib/ensure-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -118,6 +119,7 @@ export async function GET() {
 
   let connected = false;
   let schemaReady = false;
+  let englishColumnsReady = false;
   let restaurantCount: number | null = null;
   let errorCode: string | null = null;
   let errorCategory: string | null = configured ? null : "missing_env";
@@ -132,6 +134,12 @@ export async function GET() {
       );
       schemaReady = true;
       restaurantCount = res.rows[0]?.cnt ?? 0;
+
+      try {
+        englishColumnsReady = await ensureEnglishTranslationSchema();
+      } catch (enErr) {
+        console.error("Health check EN schema ensure error:", enErr);
+      }
     } catch (err) {
       errorCode = extractSafeCode(err);
       errorCategory = classifyError(err, errorCode);
@@ -159,6 +167,7 @@ export async function GET() {
         hasDatabasePath,
         connected,
         schemaReady,
+        englishColumnsReady,
         restaurantCount,
         errorCode,
         errorCategory,

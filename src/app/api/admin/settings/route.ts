@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { invalidatePublicMenuCache } from "@/lib/cache";
 import { encryptSecret } from "@/lib/crypto";
 import { db, restaurants, restaurantSettings } from "@/lib/db";
+import { ensureEnglishTranslationSchema } from "@/lib/ensure-schema";
 import { translateBatchThaiToEnglish } from "@/lib/translate";
 import { settingsUpdateSchema } from "@/lib/validators/admin";
 
@@ -12,6 +13,7 @@ export const dynamic = "force-dynamic";
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
 async function loadSettingsPayload(restaurantId: string) {
+  await ensureEnglishTranslationSchema();
   const [restaurant] = await db
     .select()
     .from(restaurants)
@@ -109,6 +111,7 @@ export async function PUT(request: NextRequest) {
     );
   }
 
+  await ensureEnglishTranslationSchema();
   const restaurantId = auth.admin.restaurant.id;
   const data = parsed.data;
 

@@ -1,17 +1,18 @@
 import crypto from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
-  menuItems,
-  menuOptions,
-  menuOptionValues,
   orderItemOptions,
   orderItems,
   orders,
   restaurants,
+  restaurantSettings,
+  type OptionType,
+  type SelectionType,
 } from "../../db/schema";
+import { runAfterResponse } from "./cache";
 import { sendOrderLineNotification } from "./line";
-import { hydrateOrders } from "./order-queries";
+import { getOrderDetailById, isValidUuid } from "./order-queries";
 import type { OrderDTO } from "./order-types";
 import { calculateLineTotal, toDecimalString, toSatang } from "./pricing";
 import { getBangkokDateString } from "./time";
@@ -25,104 +26,244 @@ export class OrderValidationError extends Error {
   }
 }
 
+type TxMenuItemJson = {
+  id: string;
+  name: string;
+  basePrice: string;
+  isAvailable: boolean;
+};
+
+type TxMenuOptionJson = {
+  id: string;
+  menuItemId: string;
+  name: string;
+  optionType: OptionType;
+  selectionType: SelectionType;
+  isRequired: boolean;
+  minSelect: number;
+  maxSelect: number;
+};
+
+type TxMenuOptionValueJson = {
+  id: string;
+  optionId: string;
+  name: string;
+  priceDelta: string;
+  isAvailable: boolean;
+};
+
+type OrderTxCteRow = {
+  max_num: string | null;
+  existing_order_id: string | null;
+  items: TxMenuItemJson[] | string | null;
+  options: TxMenuOptionJson[] | string | null;
+  option_values: TxMenuOptionValueJson[] | string | null;
+};
+
+function parseJsonArray<T>(value: T[] | string | null | undefined): T[] {
+  if (!value) return [];
+  return typeof value === "string" ? (JSON.parse(value) as T[]) : value;
+}
+
 export async function createCustomerOrder(
   slug: string,
   input: CreateOrderInput,
 ): Promise<{ order: OrderDTO; reused: boolean }> {
-  const [restaurant] = await db
-    .select()
+  // Single preflight query: active restaurant + currency symbol + idempotency check
+  const [preflight] = await db
+    .select({
+      restaurantId: restaurants.id,
+      restaurantSlug: restaurants.slug,
+      restaurantName: restaurants.name,
+      currencySymbol: restaurantSettings.currencySymbol,
+      existingOrderId: orders.id,
+    })
     .from(restaurants)
-    .where(and(eq(restaurants.slug, slug), eq(restaurants.isActive, true)))
-    .limit(1);
-
-  if (!restaurant) {
-    throw new OrderValidationError("ไม่พบข้อมูลร้านอาหาร", 404);
-  }
-
-  // Idempotency check
-  const [existingByKey] = await db
-    .select()
-    .from(orders)
-    .where(
+    .leftJoin(
+      restaurantSettings,
+      eq(restaurantSettings.restaurantId, restaurants.id),
+    )
+    .leftJoin(
+      orders,
       and(
-        eq(orders.restaurantId, restaurant.id),
+        eq(orders.restaurantId, restaurants.id),
         eq(orders.idempotencyKey, input.idempotencyKey),
       ),
     )
+    .where(and(eq(restaurants.slug, slug), eq(restaurants.isActive, true)))
     .limit(1);
 
-  if (existingByKey) {
-    const [hydrated] = await hydrateOrders([existingByKey]);
-    return { order: hydrated, reused: true };
+  if (!preflight) {
+    throw new OrderValidationError("ไม่พบข้อมูลร้านอาหาร", 404);
+  }
+
+  if (preflight.existingOrderId) {
+    const existing = await getOrderDetailById(preflight.existingOrderId);
+    if (existing) {
+      return { order: existing, reused: true };
+    }
+  }
+
+  const requestedMenuIds = Array.from(
+    new Set(input.items.map((i) => i.menuItemId)),
+  );
+  const validMenuIds = requestedMenuIds.filter(isValidUuid);
+  if (validMenuIds.length === 0) {
+    throw new OrderValidationError(
+      "พบรายการอาหารที่ไม่มีอยู่ในร้าน กรุณารีเฟรชเมนู",
+      400,
+    );
   }
 
   const orderDate = getBangkokDateString();
+  const restaurantId = preflight.restaurantId;
+  const currencySymbol = preflight.currencySymbol ?? "฿";
+  const menuIdList = sql.join(
+    validMenuIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
 
-  const createdOrderId = await db.transaction(async (tx) => {
-    // Advisory transaction lock for sequential daily order numbering per restaurant
+  const txResult = await db.transaction(async (tx) => {
+    // Advisory transaction lock MUST execute as its own statement before reading
+    // MAX(order_number) so PostgreSQL READ COMMITTED acquires a post-lock MVCC snapshot.
     await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`${restaurant.id}:${orderDate}`}))`,
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`${restaurantId}:${orderDate}`}))`,
     );
 
-    const maxNumResult = await tx.execute<{ max_num: string | null }>(sql`
-      SELECT MAX(order_number::int)::text AS max_num
-      FROM orders
-      WHERE restaurant_id = ${restaurant.id}
-        AND order_date = ${orderDate}
+    // Single consolidated CTE read: max daily order number, concurrent idempotency
+    // guard, and all referenced menu items, option groups, and option values.
+    const cteResult = await tx.execute<OrderTxCteRow>(sql`
+      WITH max_order AS (
+        SELECT MAX(order_number::int)::text AS max_num
+        FROM orders
+        WHERE restaurant_id = ${restaurantId}::uuid
+          AND order_date = ${orderDate}::date
+      ),
+      existing_idem AS (
+        SELECT id AS existing_order_id
+        FROM orders
+        WHERE restaurant_id = ${restaurantId}::uuid
+          AND idempotency_key = ${input.idempotencyKey}
+        LIMIT 1
+      ),
+      matched_items AS (
+        SELECT
+          id,
+          name,
+          base_price::text AS base_price,
+          is_available
+        FROM menu_items
+        WHERE restaurant_id = ${restaurantId}::uuid
+          AND id IN (${menuIdList})
+      ),
+      matched_options AS (
+        SELECT
+          id,
+          menu_item_id,
+          name,
+          option_type,
+          selection_type,
+          is_required,
+          min_select,
+          max_select,
+          sort_order,
+          created_at
+        FROM menu_options
+        WHERE restaurant_id = ${restaurantId}::uuid
+          AND menu_item_id IN (${menuIdList})
+      ),
+      matched_values AS (
+        SELECT
+          mov.id,
+          mov.option_id,
+          mov.name,
+          mov.price_delta::text AS price_delta,
+          mov.is_available
+        FROM menu_option_values mov
+        INNER JOIN matched_options mo
+          ON mo.id = mov.option_id
+      )
+      SELECT
+        (SELECT max_num FROM max_order) AS max_num,
+        (SELECT existing_order_id FROM existing_idem) AS existing_order_id,
+        COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', mi.id,
+                'name', mi.name,
+                'basePrice', mi.base_price,
+                'isAvailable', mi.is_available
+              )
+            )
+            FROM matched_items mi
+          ),
+          '[]'::jsonb
+        ) AS items,
+        COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', mo.id,
+                'menuItemId', mo.menu_item_id,
+                'name', mo.name,
+                'optionType', mo.option_type,
+                'selectionType', mo.selection_type,
+                'isRequired', mo.is_required,
+                'minSelect', mo.min_select,
+                'maxSelect', mo.max_select
+              )
+              ORDER BY mo.sort_order ASC, mo.created_at ASC
+            )
+            FROM matched_options mo
+          ),
+          '[]'::jsonb
+        ) AS options,
+        COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', mv.id,
+                'optionId', mv.option_id,
+                'name', mv.name,
+                'priceDelta', mv.price_delta,
+                'isAvailable', mv.is_available
+              )
+            )
+            FROM matched_values mv
+          ),
+          '[]'::jsonb
+        ) AS option_values
     `);
-    const prevMax = maxNumResult.rows[0]?.max_num
-      ? Number.parseInt(maxNumResult.rows[0].max_num, 10)
-      : 0;
+
+    const cteRow = cteResult.rows[0];
+    if (cteRow?.existing_order_id) {
+      return { kind: "reused" as const, orderId: cteRow.existing_order_id };
+    }
+
+    const prevMax = cteRow?.max_num ? Number.parseInt(cteRow.max_num, 10) : 0;
     const nextOrderNumber = String(prevMax + 1).padStart(3, "0");
 
-    // Fetch all referenced menu items & options
-    const requestedMenuIds = Array.from(
-      new Set(input.items.map((i) => i.menuItemId)),
+    const dbItems = parseJsonArray<TxMenuItemJson>(cteRow?.items);
+    const dbOptions = parseJsonArray<TxMenuOptionJson>(cteRow?.options);
+    const dbOptionValues = parseJsonArray<TxMenuOptionValueJson>(
+      cteRow?.option_values,
     );
-    const dbItems = await tx
-      .select()
-      .from(menuItems)
-      .where(
-        and(
-          eq(menuItems.restaurantId, restaurant.id),
-          inArray(menuItems.id, requestedMenuIds),
-        ),
-      );
-    const itemMap = new Map(dbItems.map((i) => [i.id, i]));
 
-    const dbOptions = await tx
-      .select()
-      .from(menuOptions)
-      .where(
-        and(
-          eq(menuOptions.restaurantId, restaurant.id),
-          inArray(menuOptions.menuItemId, requestedMenuIds),
-        ),
-      );
-    const optionsByItemId = new Map<
-      string,
-      Array<typeof menuOptions.$inferSelect>
-    >();
+    const itemMap = new Map(dbItems.map((i) => [i.id, i]));
+    const optionsByItemId = new Map<string, TxMenuOptionJson[]>();
     for (const opt of dbOptions) {
       const list = optionsByItemId.get(opt.menuItemId) ?? [];
       list.push(opt);
       optionsByItemId.set(opt.menuItemId, list);
     }
-
-    const optionIds = dbOptions.map((o) => o.id);
-    const dbOptionValues =
-      optionIds.length > 0
-        ? await tx
-            .select()
-            .from(menuOptionValues)
-            .where(inArray(menuOptionValues.optionId, optionIds))
-        : [];
     const valueById = new Map(dbOptionValues.map((v) => [v.id, v]));
     const optionById = new Map(dbOptions.map((o) => [o.id, o]));
 
     let subtotalSatang = 0;
 
     const preparedItems: Array<{
+      id: string;
       menuItemId: string;
       itemNameSnapshot: string;
       basePriceSnapshot: string;
@@ -132,10 +273,11 @@ export async function createCustomerOrder(
       lineTotal: string;
       specialInstructions: string | null;
       options: Array<{
+        id: string;
         optionId: string;
         optionValueId: string;
         optionNameSnapshot: string;
-        optionTypeSnapshot: typeof menuOptions.$inferSelect.optionType;
+        optionTypeSnapshot: OptionType;
         valueNameSnapshot: string;
         priceDeltaSnapshot: string;
       }>;
@@ -160,10 +302,11 @@ export async function createCustomerOrder(
       const itemOptionGroups = optionsByItemId.get(dbItem.id) ?? [];
       const selectedPerGroup = new Map<string, number>();
       const selectedSnapshots: Array<{
+        id: string;
         optionId: string;
         optionValueId: string;
         optionNameSnapshot: string;
-        optionTypeSnapshot: typeof menuOptions.$inferSelect.optionType;
+        optionTypeSnapshot: OptionType;
         valueNameSnapshot: string;
         priceDeltaSnapshot: string;
       }> = [];
@@ -189,12 +332,13 @@ export async function createCustomerOrder(
         selectedPerGroup.set(optGroup.id, count);
         optionDeltas.push(valRow.priceDelta);
         selectedSnapshots.push({
+          id: crypto.randomUUID(),
           optionId: optGroup.id,
           optionValueId: valRow.id,
           optionNameSnapshot: optGroup.name,
           optionTypeSnapshot: optGroup.optionType,
           valueNameSnapshot: valRow.name,
-          priceDeltaSnapshot: valRow.priceDelta,
+          priceDeltaSnapshot: toDecimalString(toSatang(valRow.priceDelta)),
         });
       }
 
@@ -232,6 +376,7 @@ export async function createCustomerOrder(
       subtotalSatang += linePrices.lineTotalSatang;
 
       preparedItems.push({
+        id: crypto.randomUUID(),
         menuItemId: dbItem.id,
         itemNameSnapshot: dbItem.name,
         basePriceSnapshot: toDecimalString(toSatang(dbItem.basePrice)),
@@ -250,7 +395,7 @@ export async function createCustomerOrder(
     const [insertedOrder] = await tx
       .insert(orders)
       .values({
-        restaurantId: restaurant.id,
+        restaurantId,
         orderNumber: nextOrderNumber,
         orderDate,
         publicToken,
@@ -263,54 +408,111 @@ export async function createCustomerOrder(
         totalAmount: totalStr,
         lineNotifyStatus: "pending",
       })
-      .returning({ id: orders.id });
+      .returning();
 
-    for (const item of preparedItems) {
-      const [insertedItem] = await tx
-        .insert(orderItems)
-        .values({
-          orderId: insertedOrder.id,
-          menuItemId: item.menuItemId,
-          itemNameSnapshot: item.itemNameSnapshot,
-          basePriceSnapshot: item.basePriceSnapshot,
-          optionsTotalSnapshot: item.optionsTotalSnapshot,
-          unitPriceSnapshot: item.unitPriceSnapshot,
-          quantity: item.quantity,
-          lineTotal: item.lineTotal,
-          specialInstructions: item.specialInstructions,
-        })
-        .returning({ id: orderItems.id });
+    const baseTime = insertedOrder.createdAt.getTime();
 
-      if (item.options.length > 0) {
-        await tx.insert(orderItemOptions).values(
-          item.options.map((opt) => ({
-            orderItemId: insertedItem.id,
-            optionId: opt.optionId,
-            optionValueId: opt.optionValueId,
-            optionNameSnapshot: opt.optionNameSnapshot,
-            optionTypeSnapshot: opt.optionTypeSnapshot,
-            valueNameSnapshot: opt.valueNameSnapshot,
-            priceDeltaSnapshot: opt.priceDeltaSnapshot,
-          })),
-        );
-      }
+    await tx.insert(orderItems).values(
+      preparedItems.map((item, itemIdx) => ({
+        id: item.id,
+        orderId: insertedOrder.id,
+        menuItemId: item.menuItemId,
+        itemNameSnapshot: item.itemNameSnapshot,
+        basePriceSnapshot: item.basePriceSnapshot,
+        optionsTotalSnapshot: item.optionsTotalSnapshot,
+        unitPriceSnapshot: item.unitPriceSnapshot,
+        quantity: item.quantity,
+        lineTotal: item.lineTotal,
+        specialInstructions: item.specialInstructions,
+        createdAt: new Date(baseTime + itemIdx),
+      })),
+    );
+
+    const optionInsertRows = preparedItems.flatMap((item, itemIdx) =>
+      item.options.map((opt, optIdx) => ({
+        id: opt.id,
+        orderItemId: item.id,
+        optionId: opt.optionId,
+        optionValueId: opt.optionValueId,
+        optionNameSnapshot: opt.optionNameSnapshot,
+        optionTypeSnapshot: opt.optionTypeSnapshot,
+        valueNameSnapshot: opt.valueNameSnapshot,
+        priceDeltaSnapshot: opt.priceDeltaSnapshot,
+        createdAt: new Date(baseTime + itemIdx * 100 + optIdx),
+      })),
+    );
+
+    if (optionInsertRows.length > 0) {
+      await tx.insert(orderItemOptions).values(optionInsertRows);
     }
 
-    return insertedOrder.id;
+    const orderDto: OrderDTO = {
+      id: insertedOrder.id,
+      restaurantId: insertedOrder.restaurantId,
+      restaurantName: preflight.restaurantName,
+      restaurantSlug: preflight.restaurantSlug,
+      currencySymbol,
+      orderNumber: insertedOrder.orderNumber,
+      orderDate: insertedOrder.orderDate,
+      publicToken: insertedOrder.publicToken,
+      tableNumber: insertedOrder.tableNumber,
+      customerName: insertedOrder.customerName,
+      customerNote: insertedOrder.customerNote,
+      status: insertedOrder.status,
+      subtotalAmount: Number.parseFloat(insertedOrder.subtotalAmount),
+      totalAmount: Number.parseFloat(insertedOrder.totalAmount),
+      lineNotifyStatus: insertedOrder.lineNotifyStatus,
+      lineNotifyError: insertedOrder.lineNotifyError,
+      lineNotifyAttempts: insertedOrder.lineNotifyAttempts,
+      lineNotifiedAt: insertedOrder.lineNotifiedAt
+        ? insertedOrder.lineNotifiedAt.toISOString()
+        : null,
+      createdAt: insertedOrder.createdAt.toISOString(),
+      updatedAt: insertedOrder.updatedAt.toISOString(),
+      items: preparedItems.map((item) => ({
+        id: item.id,
+        menuItemId: item.menuItemId,
+        itemNameSnapshot: item.itemNameSnapshot,
+        basePriceSnapshot: Number.parseFloat(item.basePriceSnapshot),
+        optionsTotalSnapshot: Number.parseFloat(item.optionsTotalSnapshot),
+        unitPriceSnapshot: Number.parseFloat(item.unitPriceSnapshot),
+        quantity: item.quantity,
+        lineTotal: Number.parseFloat(item.lineTotal),
+        specialInstructions: item.specialInstructions,
+        options: item.options.map((opt) => ({
+          id: opt.id,
+          optionId: opt.optionId,
+          optionValueId: opt.optionValueId,
+          optionNameSnapshot: opt.optionNameSnapshot,
+          optionTypeSnapshot: opt.optionTypeSnapshot,
+          valueNameSnapshot: opt.valueNameSnapshot,
+          priceDeltaSnapshot: Number.parseFloat(opt.priceDeltaSnapshot),
+        })),
+      })),
+    };
+
+    return { kind: "created" as const, order: orderDto };
   });
 
-  // Trigger recoverable LINE notification after commit (never loses order on error)
-  try {
-    await sendOrderLineNotification(createdOrderId);
-  } catch (err) {
-    console.error("Recoverable LINE notification error:", err);
+  if (txResult.kind === "reused") {
+    const existing = await getOrderDetailById(txResult.orderId);
+    if (!existing) {
+      throw new OrderValidationError("ไม่พบข้อมูลออเดอร์", 404);
+    }
+    return { order: existing, reused: true };
   }
 
-  const [finalRow] = await db
-    .select()
-    .from(orders)
-    .where(eq(orders.id, createdOrderId))
-    .limit(1);
-  const [hydrated] = await hydrateOrders([finalRow]);
-  return { order: hydrated, reused: false };
+  const { order } = txResult;
+
+  // Dispatch recoverable LINE notification post-response via Next.js after()
+  // (awaits cleanly in Vitest outside request scope; 0ms blocking in production)
+  await runAfterResponse(async () => {
+    try {
+      await sendOrderLineNotification(order.id, fetch, order);
+    } catch (err) {
+      console.error("Recoverable LINE notification error:", err);
+    }
+  });
+
+  return { order, reused: false };
 }

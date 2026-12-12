@@ -1,8 +1,12 @@
 import { notFound } from "next/navigation";
-import { getPublicMenuBySlug } from "@/lib/menu-queries";
+import { getCachedPublicMenuBySlug } from "@/lib/menu-queries";
 import { MenuCatalogClient } from "@/components/customer/MenuCatalogClient";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
+
+export async function generateStaticParams() {
+  return [];
+}
 
 export default async function RestaurantMenuPage({
   params,
@@ -10,7 +14,7 @@ export default async function RestaurantMenuPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const data = await getPublicMenuBySlug(slug);
+  const data = await getCachedPublicMenuBySlug(slug);
 
   if (!data) {
     notFound();

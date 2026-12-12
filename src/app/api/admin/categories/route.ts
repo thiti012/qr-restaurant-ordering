@@ -1,10 +1,13 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { categories, db, menuItems } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { invalidatePublicMenuCache } from "@/lib/cache";
+import { categories, db, menuItems } from "@/lib/db";
 import { categoryInputSchema } from "@/lib/validators/admin";
 
 export const dynamic = "force-dynamic";
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);
@@ -28,7 +31,10 @@ export async function GET(request: NextRequest) {
     .groupBy(categories.id)
     .orderBy(asc(categories.sortOrder), asc(categories.createdAt));
 
-  return NextResponse.json({ categories: rows }, { status: 200 });
+  return NextResponse.json(
+    { categories: rows },
+    { status: 200, headers: NO_STORE_HEADERS },
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -41,7 +47,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json(
       { error: "รูปแบบข้อมูลไม่ถูกต้อง" },
-      { status: 400 },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -49,7 +55,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "ข้อมูลไม่ถูกต้อง" },
-      { status: 400 },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -64,5 +70,10 @@ export async function POST(request: NextRequest) {
     })
     .returning();
 
-  return NextResponse.json({ category: created }, { status: 201 });
+  invalidatePublicMenuCache(auth.admin.restaurant.slug);
+
+  return NextResponse.json(
+    { category: created },
+    { status: 201, headers: NO_STORE_HEADERS },
+  );
 }

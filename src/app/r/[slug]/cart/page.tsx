@@ -12,6 +12,8 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { useCart } from "@/store/cart-context";
+import { useMenuCatalog } from "@/store/menu-context";
+import { cacheOrder } from "@/store/order-cache";
 import { getCartLinePrices } from "@/lib/cart";
 import { formatBaht } from "@/lib/pricing";
 
@@ -19,6 +21,7 @@ export default function ShoppingCartPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
   const slug = params.slug;
+  const menuCtx = useMenuCatalog();
 
   const {
     items,
@@ -70,6 +73,9 @@ export default function ShoppingCartPage() {
 
       const payload = await response.json();
       if (!response.ok) {
+        if (response.status === 400) {
+          void menuCtx?.refreshMenu();
+        }
         setErrorMessage(
           payload.error || "ไม่สามารถส่งคำสั่งซื้อได้ กรุณาลองใหม่อีกครั้ง",
         );
@@ -77,6 +83,7 @@ export default function ShoppingCartPage() {
         return;
       }
 
+      cacheOrder(payload.order);
       saveRecentOrder({
         orderId: payload.order.id,
         publicToken: payload.order.publicToken,
@@ -105,7 +112,8 @@ export default function ShoppingCartPage() {
           <div className="flex items-center gap-3">
             <Link
               href={`/r/${slug}`}
-              className="rounded-full border border-[#e8ded1] bg-white px-3.5 py-2 text-xs font-bold text-[#1f1a17] hover:bg-[#f3ece1]"
+              prefetch={true}
+              className="rounded-full border border-[#e8ded1] bg-white px-3.5 py-2 text-xs font-bold text-[#1f1a17] transition hover:bg-[#f3ece1] active:scale-[0.96]"
             >
               ← กลับหน้าเมนู
             </Link>
@@ -142,7 +150,8 @@ export default function ShoppingCartPage() {
             </p>
             <Link
               href={`/r/${slug}`}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#c84b31] px-5 py-3 text-sm font-bold text-white hover:bg-[#ad3c24]"
+              prefetch={true}
+              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#c84b31] px-5 py-3 text-sm font-bold text-white hover:bg-[#ad3c24] active:scale-[0.98]"
             >
               <UtensilsCrossed className="h-4 w-4" />
               เลือกดูเมนูอาหาร
@@ -327,13 +336,13 @@ export default function ShoppingCartPage() {
               </div>
             )}
 
-            <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e8ded1] bg-white/95 px-4 py-3 backdrop-blur-md">
+            <div className="mobile-sticky-cta-bar fixed inset-x-0 bottom-0 z-40 border-t border-[#e8ded1] bg-white/95 px-4 py-3 backdrop-blur-md">
               <div className="mx-auto max-w-2xl">
                 <button
                   type="submit"
                   id="submit-order-button"
                   disabled={submitting}
-                  className="flex h-12 w-full items-center justify-between rounded-xl bg-[#2e6f40] px-5 text-sm font-bold text-white shadow-md transition hover:bg-[#245932] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex h-12 w-full items-center justify-between rounded-xl bg-[#2e6f40] px-5 text-sm font-bold text-white shadow-md transition hover:bg-[#245932] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <span>
                     {submitting

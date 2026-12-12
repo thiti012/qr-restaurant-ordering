@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
-import { getPublicRestaurantBySlug } from "@/lib/menu-queries";
+import { getCachedPublicMenuBySlug } from "@/lib/menu-queries";
 import { CartProvider } from "@/store/cart-context";
+import { MenuCatalogProvider } from "@/store/menu-context";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 300;
 
 export default async function RestaurantCustomerLayout({
   children,
@@ -12,17 +13,19 @@ export default async function RestaurantCustomerLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const restaurant = await getPublicRestaurantBySlug(slug);
+  const menu = await getCachedPublicMenuBySlug(slug);
 
-  if (!restaurant) {
+  if (!menu) {
     notFound();
   }
 
   return (
-    <CartProvider slug={slug}>
-      <div className="min-h-screen bg-[#faf7f2] text-[#1f1a17]">
-        {children}
-      </div>
-    </CartProvider>
+    <MenuCatalogProvider key={menu.restaurant.slug} initialMenu={menu}>
+      <CartProvider slug={slug}>
+        <div className="min-h-screen bg-[#faf7f2] text-[#1f1a17]">
+          {children}
+        </div>
+      </CartProvider>
+    </MenuCatalogProvider>
   );
 }

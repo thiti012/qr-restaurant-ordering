@@ -42,6 +42,12 @@ body {
   scrollbar-width: none;
 }
 
+@media (max-width: 640px) {
+  body:has(#nl-badge-frame) .mobile-sticky-cta-bar {
+    padding-bottom: 4.75rem;
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;

@@ -164,8 +164,12 @@ export async function pushLineTextMessage(
 export async function sendOrderLineNotification(
   orderId: string,
   fetchImpl: typeof fetch = fetch,
+  preloadedOrder?: OrderDTO,
 ): Promise<LinePushResult> {
-  const order = await getOrderDetailById(orderId);
+  const order =
+    preloadedOrder && preloadedOrder.id === orderId
+      ? preloadedOrder
+      : await getOrderDetailById(orderId);
   if (!order) {
     return { status: "failed", error: "Order not found" };
   }

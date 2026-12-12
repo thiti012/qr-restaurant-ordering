@@ -1,19 +1,39 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { MapPin, Search, X, ChevronRight, Lock } from "lucide-react";
-import type { PublicMenuPayload } from "@/lib/menu-queries";
+import { CheckCircle2, ChevronRight, Lock, MapPin, Search, X } from "lucide-react";
+import type { PublicMenuItemDTO, PublicMenuPayload } from "@/lib/menu-queries";
+import { useMenuCatalog } from "@/store/menu-context";
 import { CustomerHeader } from "./CustomerHeader";
 import { MenuCard } from "./MenuCard";
 import { CartFloatingBar } from "./CartFloatingBar";
+import { MenuCustomizerSheet } from "./MenuCustomizerSheet";
 
 export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
-  const { restaurant, categories, items } = data;
+  const ctx = useMenuCatalog();
+  const liveData = ctx?.menu ?? data;
+  const { restaurant, categories, items } = liveData;
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
+  const [activeItem, setActiveItem] = useState<PublicMenuItemDTO | null>(null);
+  const [addedToast, setAddedToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!addedToast) return;
+    const timer = setTimeout(() => setAddedToast(null), 2000);
+    return () => clearTimeout(timer);
+  }, [addedToast]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const categoryNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of categories) {
+      map.set(c.id, c.name);
+    }
+    return map;
+  }, [categories]);
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -43,6 +63,15 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
   return (
     <div className="pb-28">
       <CustomerHeader restaurant={restaurant} />
+
+      {addedToast && (
+        <div className="pointer-events-none fixed inset-x-0 top-16 z-40 flex justify-center px-4">
+          <div className="flex items-center gap-2 rounded-full bg-[#1f1a17]/95 px-4 py-2 text-xs font-bold text-white shadow-lg">
+            <CheckCircle2 className="h-4 w-4 text-[#4ade80]" />
+            <span>เพิ่ม &ldquo;{addedToast}&rdquo; ลงตะกร้าแล้ว</span>
+          </div>
+        </div>
+      )}
 
       <main className="mx-auto max-w-2xl px-4 pt-4">
         {/* Restaurant Welcome Banner */}
@@ -103,7 +132,7 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
             <button
               type="button"
               onClick={() => setSelectedCategoryId("all")}
-              className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition ${
+              className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition active:scale-[0.97] ${
                 selectedCategoryId === "all"
                   ? "bg-[#c84b31] text-white shadow-sm"
                   : "border border-[#e8ded1] bg-white text-[#1f1a17] hover:bg-[#f3ece1]"
@@ -119,7 +148,7 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition ${
+                  className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition active:scale-[0.97] ${
                     isActive
                       ? "bg-[#c84b31] text-white shadow-sm"
                       : "border border-[#e8ded1] bg-white text-[#1f1a17] hover:bg-[#f3ece1]"
@@ -172,6 +201,7 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
                   </div>
                   <Link
                     href={`/r/${restaurant.slug}/category/${category.id}`}
+                    prefetch={true}
                     className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-[#c84b31] hover:underline"
                   >
                     ดูหมวดนี้
@@ -186,6 +216,7 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
                       slug={restaurant.slug}
                       item={item}
                       currencySymbol={restaurant.currencySymbol}
+                      onSelect={setActiveItem}
                     />
                   ))}
                 </div>
@@ -199,6 +230,7 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
           <p>{restaurant.name} • สั่งอาหารง่าย สะดวก ปลอดภัย</p>
           <Link
             href="/admin"
+            prefetch={false}
             className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#685d54]/80 hover:text-[#c84b31]"
           >
             <Lock className="h-3 w-3" />
@@ -206,6 +238,20 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
           </Link>
         </footer>
       </main>
+
+      {activeItem && (
+        <MenuCustomizerSheet
+          slug={restaurant.slug}
+          item={activeItem}
+          categoryName={categoryNameById.get(activeItem.categoryId)}
+          currencySymbol={restaurant.currencySymbol}
+          onClose={() => setActiveItem(null)}
+          onAdded={(itemName) => {
+            setActiveItem(null);
+            setAddedToast(itemName);
+          }}
+        />
+      )}
 
       <CartFloatingBar
         slug={restaurant.slug}

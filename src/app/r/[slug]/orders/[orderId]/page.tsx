@@ -20,6 +20,7 @@ import type { OrderDTO } from "@/lib/order-types";
 import { formatBaht } from "@/lib/pricing";
 import { formatThaiDateTime } from "@/lib/time";
 import { useCart } from "@/store/cart-context";
+import { cacheOrder, getCachedOrder } from "@/store/order-cache";
 
 function OrderConfirmationContent() {
   const params = useParams<{ slug: string; orderId: string }>();
@@ -36,8 +37,10 @@ function OrderConfirmationContent() {
     return found?.publicToken ?? "";
   }, [queryToken, recentOrders, orderId]);
 
-  const [order, setOrder] = useState<OrderDTO | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [order, setOrder] = useState<OrderDTO | null>(() =>
+    getCachedOrder(orderId),
+  );
+  const [loading, setLoading] = useState(() => !getCachedOrder(orderId));
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   const fetchOrder = useCallback(async () => {
@@ -53,6 +56,7 @@ function OrderConfirmationContent() {
         setLoading(false);
         return;
       }
+      cacheOrder(data.order);
       setOrder(data.order);
       setFetchError(null);
       setLoading(false);
@@ -78,6 +82,7 @@ function OrderConfirmationContent() {
           setLoading(false);
           return;
         }
+        cacheOrder(data.order);
         setOrder(data.order);
         setFetchError(null);
         setLoading(false);
@@ -116,12 +121,12 @@ function OrderConfirmationContent() {
   }, [order, fetchOrder]);
 
   const missingTokenError =
-    hydrated && !resolvedToken
+    hydrated && !resolvedToken && !order
       ? "ไม่พบโทเค็นยืนยันออเดอร์ กรุณาเปิดจากประวัติออเดอร์ของคุณ"
       : null;
 
   const displayError = missingTokenError ?? fetchError;
-  const isLoading = !hydrated || (Boolean(resolvedToken) && loading);
+  const isLoading = !order && (!hydrated || (Boolean(resolvedToken) && loading));
 
   const statusMeta = order ? ORDER_STATUS_META[order.status] : null;
   const activeStepIndex = order
@@ -134,7 +139,8 @@ function OrderConfirmationContent() {
         <div className="mx-auto flex max-w-2xl items-center justify-between">
           <Link
             href={`/r/${slug}`}
-            className="rounded-full border border-[#e8ded1] bg-white px-3.5 py-2 text-xs font-bold text-[#1f1a17] hover:bg-[#f3ece1]"
+            prefetch={true}
+            className="rounded-full border border-[#e8ded1] bg-white px-3.5 py-2 text-xs font-bold text-[#1f1a17] transition hover:bg-[#f3ece1] active:scale-[0.96]"
           >
             ← กลับหน้าเมนู
           </Link>
@@ -143,7 +149,8 @@ function OrderConfirmationContent() {
           </h1>
           <Link
             href={`/r/${slug}/orders`}
-            className="flex items-center gap-1 rounded-full border border-[#e8ded1] bg-white px-3 py-2 text-xs font-semibold text-[#1f1a17] hover:bg-[#f3ece1]"
+            prefetch={true}
+            className="flex items-center gap-1 rounded-full border border-[#e8ded1] bg-white px-3 py-2 text-xs font-semibold text-[#1f1a17] transition hover:bg-[#f3ece1] active:scale-[0.96]"
           >
             <ClipboardList className="h-3.5 w-3.5 text-[#c84b31]" />
             ประวัติ

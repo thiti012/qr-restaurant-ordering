@@ -1,12 +1,11 @@
 import crypto from "node:crypto";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
-  orderItemOptions,
-  orderItems,
   orders,
-  restaurants,
-  restaurantSettings,
+  type LineNotifyStatus,
+  type OptionType,
+  type OrderStatus,
 } from "../../db/schema";
 import type {
   OrderDTO,
@@ -28,78 +27,339 @@ export function timingSafeTokenEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export interface PreloadedRestaurantMeta {
+  id: string;
+  name: string;
+  slug: string;
+  currencySymbol?: string;
+}
+
+export interface HydrateOrdersOptions {
+  restaurant?: PreloadedRestaurantMeta;
+}
+
+type RawOrderItemOptionJson = {
+  id: string;
+  optionId: string | null;
+  optionValueId: string | null;
+  optionNameSnapshot: string;
+  optionTypeSnapshot: OptionType;
+  valueNameSnapshot: string;
+  priceDeltaSnapshot: number | string;
+};
+
+type RawOrderItemJson = {
+  id: string;
+  menuItemId: string | null;
+  itemNameSnapshot: string;
+  basePriceSnapshot: number | string;
+  optionsTotalSnapshot: number | string;
+  unitPriceSnapshot: number | string;
+  quantity: number;
+  lineTotal: number | string;
+  specialInstructions: string | null;
+  options: RawOrderItemOptionJson[] | null;
+};
+
+type RawRestaurantMetaJson = {
+  id: string;
+  name: string;
+  slug: string;
+  currencySymbol: string;
+};
+
+type OrderCteRow = {
+  id: string;
+  restaurant_id: string;
+  order_number: string;
+  order_date: string;
+  public_token: string;
+  table_number: string | null;
+  customer_name: string | null;
+  customer_note: string | null;
+  status: OrderStatus;
+  subtotal_amount: number | string;
+  total_amount: number | string;
+  line_notify_status: LineNotifyStatus;
+  line_notify_error: string | null;
+  line_notify_attempts: number;
+  line_notified_at: Date | string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+  restaurant_name: string | null;
+  restaurant_slug: string | null;
+  currency_symbol: string | null;
+  items: RawOrderItemJson[] | string | null;
+};
+
+type HydrateItemsOnlyCteRow = {
+  items_by_order: Record<string, RawOrderItemJson[]> | string | null;
+};
+
+type HydrateFullCteRow = {
+  items_by_order: Record<string, RawOrderItemJson[]> | string | null;
+  restaurants: RawRestaurantMetaJson[] | string | null;
+};
+
+function parseJsonValue<T>(value: T | string | null | undefined, fallback: T): T {
+  if (value === null || value === undefined) return fallback;
+  return typeof value === "string" ? (JSON.parse(value) as T) : value;
+}
+
+function toIsoTimestamp(value: Date | string): string {
+  return value instanceof Date
+    ? value.toISOString()
+    : new Date(value).toISOString();
+}
+
+function toNumber(value: number | string): number {
+  return typeof value === "number" ? value : Number.parseFloat(value);
+}
+
+function mapRawItems(
+  rawItems: RawOrderItemJson[] | string | null | undefined,
+): OrderItemDTO[] {
+  const parsed = parseJsonValue<RawOrderItemJson[]>(rawItems, []);
+  return parsed.map((item) => ({
+    id: item.id,
+    menuItemId: item.menuItemId,
+    itemNameSnapshot: item.itemNameSnapshot,
+    basePriceSnapshot: toNumber(item.basePriceSnapshot),
+    optionsTotalSnapshot: toNumber(item.optionsTotalSnapshot),
+    unitPriceSnapshot: toNumber(item.unitPriceSnapshot),
+    quantity: item.quantity,
+    lineTotal: toNumber(item.lineTotal),
+    specialInstructions: item.specialInstructions,
+    options: (item.options ?? []).map(
+      (opt): OrderItemOptionDTO => ({
+        id: opt.id,
+        optionId: opt.optionId,
+        optionValueId: opt.optionValueId,
+        optionNameSnapshot: opt.optionNameSnapshot,
+        optionTypeSnapshot: opt.optionTypeSnapshot,
+        valueNameSnapshot: opt.valueNameSnapshot,
+        priceDeltaSnapshot: toNumber(opt.priceDeltaSnapshot),
+      }),
+    ),
+  }));
+}
+
+function mapCteRowToOrderDTO(row: OrderCteRow): OrderDTO {
+  return {
+    id: row.id,
+    restaurantId: row.restaurant_id,
+    restaurantName: row.restaurant_name ?? undefined,
+    restaurantSlug: row.restaurant_slug ?? undefined,
+    currencySymbol: row.currency_symbol ?? "฿",
+    orderNumber: row.order_number,
+    orderDate: row.order_date,
+    publicToken: row.public_token,
+    tableNumber: row.table_number,
+    customerName: row.customer_name,
+    customerNote: row.customer_note,
+    status: row.status,
+    subtotalAmount: toNumber(row.subtotal_amount),
+    totalAmount: toNumber(row.total_amount),
+    lineNotifyStatus: row.line_notify_status,
+    lineNotifyError: row.line_notify_error,
+    lineNotifyAttempts: row.line_notify_attempts,
+    lineNotifiedAt: row.line_notified_at
+      ? toIsoTimestamp(row.line_notified_at)
+      : null,
+    createdAt: toIsoTimestamp(row.created_at),
+    updatedAt: toIsoTimestamp(row.updated_at),
+    items: mapRawItems(row.items),
+  };
+}
+
 export async function hydrateOrders(
   rawOrders: Array<typeof orders.$inferSelect>,
+  options?: HydrateOrdersOptions,
 ): Promise<OrderDTO[]> {
   if (rawOrders.length === 0) return [];
 
-  const restaurantIds = Array.from(
-    new Set(rawOrders.map((o) => o.restaurantId)),
-  );
-  const restRows = await db
-    .select({
-      id: restaurants.id,
-      name: restaurants.name,
-      slug: restaurants.slug,
-      currencySymbol: restaurantSettings.currencySymbol,
-    })
-    .from(restaurants)
-    .leftJoin(
-      restaurantSettings,
-      eq(restaurantSettings.restaurantId, restaurants.id),
-    )
-    .where(inArray(restaurants.id, restaurantIds));
-
-  const restMap = new Map(restRows.map((r) => [r.id, r]));
-
   const orderIds = rawOrders.map((o) => o.id);
-  const rawItems = await db
-    .select()
-    .from(orderItems)
-    .where(inArray(orderItems.orderId, orderIds))
-    .orderBy(asc(orderItems.createdAt));
+  const orderIdList = sql.join(
+    orderIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
 
-  const itemIds = rawItems.map((i) => i.id);
-  const rawOptions =
-    itemIds.length > 0
-      ? await db
-          .select()
-          .from(orderItemOptions)
-          .where(inArray(orderItemOptions.orderItemId, itemIds))
-          .orderBy(asc(orderItemOptions.createdAt))
-      : [];
+  const preloadedRest = options?.restaurant;
+  const hasCompletePreloadedRest = Boolean(
+    preloadedRest &&
+      preloadedRest.currencySymbol !== undefined &&
+      rawOrders.every((o) => o.restaurantId === preloadedRest.id),
+  );
 
-  const optionsByItem = new Map<string, OrderItemOptionDTO[]>();
-  for (const opt of rawOptions) {
-    const list = optionsByItem.get(opt.orderItemId) ?? [];
-    list.push({
-      id: opt.id,
-      optionId: opt.optionId,
-      optionValueId: opt.optionValueId,
-      optionNameSnapshot: opt.optionNameSnapshot,
-      optionTypeSnapshot: opt.optionTypeSnapshot,
-      valueNameSnapshot: opt.valueNameSnapshot,
-      priceDeltaSnapshot: Number.parseFloat(opt.priceDeltaSnapshot),
+  let itemsByOrderMap: Record<string, RawOrderItemJson[]> = {};
+  const restMap = new Map<string, RawRestaurantMetaJson>();
+
+  if (hasCompletePreloadedRest && preloadedRest) {
+    restMap.set(preloadedRest.id, {
+      id: preloadedRest.id,
+      name: preloadedRest.name,
+      slug: preloadedRest.slug,
+      currencySymbol: preloadedRest.currencySymbol ?? "฿",
     });
-    optionsByItem.set(opt.orderItemId, list);
-  }
 
-  const itemsByOrder = new Map<string, OrderItemDTO[]>();
-  for (const item of rawItems) {
-    const list = itemsByOrder.get(item.orderId) ?? [];
-    list.push({
-      id: item.id,
-      menuItemId: item.menuItemId,
-      itemNameSnapshot: item.itemNameSnapshot,
-      basePriceSnapshot: Number.parseFloat(item.basePriceSnapshot),
-      optionsTotalSnapshot: Number.parseFloat(item.optionsTotalSnapshot),
-      unitPriceSnapshot: Number.parseFloat(item.unitPriceSnapshot),
-      quantity: item.quantity,
-      lineTotal: Number.parseFloat(item.lineTotal),
-      specialInstructions: item.specialInstructions,
-      options: optionsByItem.get(item.id) ?? [],
-    });
-    itemsByOrder.set(item.orderId, list);
+    const result = await db.execute<HydrateItemsOnlyCteRow>(sql`
+      WITH item_opts AS (
+        SELECT
+          oio.order_item_id,
+          jsonb_agg(
+            jsonb_build_object(
+              'id', oio.id,
+              'optionId', oio.option_id,
+              'optionValueId', oio.option_value_id,
+              'optionNameSnapshot', oio.option_name_snapshot,
+              'optionTypeSnapshot', oio.option_type_snapshot,
+              'valueNameSnapshot', oio.value_name_snapshot,
+              'priceDeltaSnapshot', oio.price_delta_snapshot::text
+            )
+            ORDER BY oio.created_at ASC, oio.id ASC
+          ) AS options
+        FROM order_item_options oio
+        INNER JOIN order_items oi ON oi.id = oio.order_item_id
+        WHERE oi.order_id IN (${orderIdList})
+        GROUP BY oio.order_item_id
+      ),
+      items_by_order AS (
+        SELECT
+          oi.order_id,
+          jsonb_agg(
+            jsonb_build_object(
+              'id', oi.id,
+              'menuItemId', oi.menu_item_id,
+              'itemNameSnapshot', oi.item_name_snapshot,
+              'basePriceSnapshot', oi.base_price_snapshot::text,
+              'optionsTotalSnapshot', oi.options_total_snapshot::text,
+              'unitPriceSnapshot', oi.unit_price_snapshot::text,
+              'quantity', oi.quantity,
+              'lineTotal', oi.line_total::text,
+              'specialInstructions', oi.special_instructions,
+              'options', COALESCE(io.options, '[]'::jsonb)
+            )
+            ORDER BY oi.created_at ASC, oi.id ASC
+          ) AS items
+        FROM order_items oi
+        LEFT JOIN item_opts io ON io.order_item_id = oi.id
+        WHERE oi.order_id IN (${orderIdList})
+        GROUP BY oi.order_id
+      )
+      SELECT
+        COALESCE(
+          (
+            SELECT jsonb_object_agg(ibo.order_id::text, ibo.items)
+            FROM items_by_order ibo
+          ),
+          '{}'::jsonb
+        ) AS items_by_order
+    `);
+
+    itemsByOrderMap = parseJsonValue<Record<string, RawOrderItemJson[]>>(
+      result.rows[0]?.items_by_order,
+      {},
+    );
+  } else {
+    const restaurantIds = Array.from(
+      new Set(rawOrders.map((o) => o.restaurantId)),
+    );
+    const restaurantIdList = sql.join(
+      restaurantIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+
+    const result = await db.execute<HydrateFullCteRow>(sql`
+      WITH item_opts AS (
+        SELECT
+          oio.order_item_id,
+          jsonb_agg(
+            jsonb_build_object(
+              'id', oio.id,
+              'optionId', oio.option_id,
+              'optionValueId', oio.option_value_id,
+              'optionNameSnapshot', oio.option_name_snapshot,
+              'optionTypeSnapshot', oio.option_type_snapshot,
+              'valueNameSnapshot', oio.value_name_snapshot,
+              'priceDeltaSnapshot', oio.price_delta_snapshot::text
+            )
+            ORDER BY oio.created_at ASC, oio.id ASC
+          ) AS options
+        FROM order_item_options oio
+        INNER JOIN order_items oi ON oi.id = oio.order_item_id
+        WHERE oi.order_id IN (${orderIdList})
+        GROUP BY oio.order_item_id
+      ),
+      items_by_order AS (
+        SELECT
+          oi.order_id,
+          jsonb_agg(
+            jsonb_build_object(
+              'id', oi.id,
+              'menuItemId', oi.menu_item_id,
+              'itemNameSnapshot', oi.item_name_snapshot,
+              'basePriceSnapshot', oi.base_price_snapshot::text,
+              'optionsTotalSnapshot', oi.options_total_snapshot::text,
+              'unitPriceSnapshot', oi.unit_price_snapshot::text,
+              'quantity', oi.quantity,
+              'lineTotal', oi.line_total::text,
+              'specialInstructions', oi.special_instructions,
+              'options', COALESCE(io.options, '[]'::jsonb)
+            )
+            ORDER BY oi.created_at ASC, oi.id ASC
+          ) AS items
+        FROM order_items oi
+        LEFT JOIN item_opts io ON io.order_item_id = oi.id
+        WHERE oi.order_id IN (${orderIdList})
+        GROUP BY oi.order_id
+      ),
+      rests AS (
+        SELECT
+          r.id,
+          r.name,
+          r.slug,
+          COALESCE(rs.currency_symbol, '฿') AS currency_symbol
+        FROM restaurants r
+        LEFT JOIN restaurant_settings rs
+          ON rs.restaurant_id = r.id
+        WHERE r.id IN (${restaurantIdList})
+      )
+      SELECT
+        COALESCE(
+          (
+            SELECT jsonb_object_agg(ibo.order_id::text, ibo.items)
+            FROM items_by_order ibo
+          ),
+          '{}'::jsonb
+        ) AS items_by_order,
+        COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', r.id,
+                'name', r.name,
+                'slug', r.slug,
+                'currencySymbol', r.currency_symbol
+              )
+            )
+            FROM rests r
+          ),
+          '[]'::jsonb
+        ) AS restaurants
+    `);
+
+    const row = result.rows[0];
+    itemsByOrderMap = parseJsonValue<Record<string, RawOrderItemJson[]>>(
+      row?.items_by_order,
+      {},
+    );
+    const restRows = parseJsonValue<RawRestaurantMetaJson[]>(
+      row?.restaurants,
+      [],
+    );
+    for (const rest of restRows) {
+      restMap.set(rest.id, rest);
+    }
   }
 
   return rawOrders.map((o) => {
@@ -125,7 +385,7 @@ export async function hydrateOrders(
       lineNotifiedAt: o.lineNotifiedAt ? o.lineNotifiedAt.toISOString() : null,
       createdAt: o.createdAt.toISOString(),
       updatedAt: o.updatedAt.toISOString(),
-      items: itemsByOrder.get(o.id) ?? [],
+      items: mapRawItems(itemsByOrderMap[o.id]),
     };
   });
 }
@@ -134,49 +394,196 @@ export async function getOrderDetailById(
   orderId: string,
 ): Promise<OrderDTO | null> {
   if (!isValidUuid(orderId)) return null;
-  const [row] = await db
-    .select()
-    .from(orders)
-    .where(eq(orders.id, orderId))
-    .limit(1);
-  if (!row) return null;
-  const [hydrated] = await hydrateOrders([row]);
-  return hydrated ?? null;
+
+  const result = await db.execute<OrderCteRow>(sql`
+    WITH target_order AS (
+      SELECT
+        o.id,
+        o.restaurant_id,
+        o.order_number,
+        o.order_date::text AS order_date,
+        o.public_token,
+        o.table_number,
+        o.customer_name,
+        o.customer_note,
+        o.status,
+        o.subtotal_amount::text AS subtotal_amount,
+        o.total_amount::text AS total_amount,
+        o.line_notify_status,
+        o.line_notify_error,
+        o.line_notify_attempts,
+        o.line_notified_at,
+        o.created_at,
+        o.updated_at,
+        r.name AS restaurant_name,
+        r.slug AS restaurant_slug,
+        COALESCE(rs.currency_symbol, '฿') AS currency_symbol
+      FROM orders o
+      LEFT JOIN restaurants r
+        ON r.id = o.restaurant_id
+      LEFT JOIN restaurant_settings rs
+        ON rs.restaurant_id = r.id
+      WHERE o.id = ${orderId}::uuid
+      LIMIT 1
+    ),
+    item_opts AS (
+      SELECT
+        oio.order_item_id,
+        jsonb_agg(
+          jsonb_build_object(
+            'id', oio.id,
+            'optionId', oio.option_id,
+            'optionValueId', oio.option_value_id,
+            'optionNameSnapshot', oio.option_name_snapshot,
+            'optionTypeSnapshot', oio.option_type_snapshot,
+            'valueNameSnapshot', oio.value_name_snapshot,
+            'priceDeltaSnapshot', oio.price_delta_snapshot::text
+          )
+          ORDER BY oio.created_at ASC, oio.id ASC
+        ) AS options
+      FROM order_item_options oio
+      INNER JOIN order_items oi ON oi.id = oio.order_item_id
+      INNER JOIN target_order t ON t.id = oi.order_id
+      GROUP BY oio.order_item_id
+    ),
+    order_items_agg AS (
+      SELECT
+        oi.order_id,
+        jsonb_agg(
+          jsonb_build_object(
+            'id', oi.id,
+            'menuItemId', oi.menu_item_id,
+            'itemNameSnapshot', oi.item_name_snapshot,
+            'basePriceSnapshot', oi.base_price_snapshot::text,
+            'optionsTotalSnapshot', oi.options_total_snapshot::text,
+            'unitPriceSnapshot', oi.unit_price_snapshot::text,
+            'quantity', oi.quantity,
+            'lineTotal', oi.line_total::text,
+            'specialInstructions', oi.special_instructions,
+            'options', COALESCE(io.options, '[]'::jsonb)
+          )
+          ORDER BY oi.created_at ASC, oi.id ASC
+        ) AS items
+      FROM order_items oi
+      INNER JOIN target_order t ON t.id = oi.order_id
+      LEFT JOIN item_opts io ON io.order_item_id = oi.id
+      GROUP BY oi.order_id
+    )
+    SELECT
+      t.*,
+      COALESCE(oia.items, '[]'::jsonb) AS items
+    FROM target_order t
+    LEFT JOIN order_items_agg oia ON oia.order_id = t.id
+  `);
+
+  const row = result.rows[0];
+  return row ? mapCteRowToOrderDTO(row) : null;
 }
 
 export async function getPublicOrderById(
   slug: string,
   orderId: string,
   token: string,
-): Promise<{ status: "ok"; order: OrderDTO } | { status: "not_found" } | { status: "forbidden" }> {
+): Promise<
+  | { status: "ok"; order: OrderDTO }
+  | { status: "not_found" }
+  | { status: "forbidden" }
+> {
   if (!isValidUuid(orderId)) {
     return { status: "not_found" };
   }
 
-  const [restaurant] = await db
-    .select({ id: restaurants.id })
-    .from(restaurants)
-    .where(and(eq(restaurants.slug, slug), eq(restaurants.isActive, true)))
-    .limit(1);
-
-  if (!restaurant) return { status: "not_found" };
-
-  const [row] = await db
-    .select()
-    .from(orders)
-    .where(
-      and(eq(orders.id, orderId), eq(orders.restaurantId, restaurant.id)),
+  const result = await db.execute<OrderCteRow>(sql`
+    WITH target_order AS (
+      SELECT
+        o.id,
+        o.restaurant_id,
+        o.order_number,
+        o.order_date::text AS order_date,
+        o.public_token,
+        o.table_number,
+        o.customer_name,
+        o.customer_note,
+        o.status,
+        o.subtotal_amount::text AS subtotal_amount,
+        o.total_amount::text AS total_amount,
+        o.line_notify_status,
+        o.line_notify_error,
+        o.line_notify_attempts,
+        o.line_notified_at,
+        o.created_at,
+        o.updated_at,
+        r.name AS restaurant_name,
+        r.slug AS restaurant_slug,
+        COALESCE(rs.currency_symbol, '฿') AS currency_symbol
+      FROM orders o
+      INNER JOIN restaurants r
+        ON r.id = o.restaurant_id
+        AND r.slug = ${slug}
+        AND r.is_active = true
+      LEFT JOIN restaurant_settings rs
+        ON rs.restaurant_id = r.id
+      WHERE o.id = ${orderId}::uuid
+      LIMIT 1
+    ),
+    item_opts AS (
+      SELECT
+        oio.order_item_id,
+        jsonb_agg(
+          jsonb_build_object(
+            'id', oio.id,
+            'optionId', oio.option_id,
+            'optionValueId', oio.option_value_id,
+            'optionNameSnapshot', oio.option_name_snapshot,
+            'optionTypeSnapshot', oio.option_type_snapshot,
+            'valueNameSnapshot', oio.value_name_snapshot,
+            'priceDeltaSnapshot', oio.price_delta_snapshot::text
+          )
+          ORDER BY oio.created_at ASC, oio.id ASC
+        ) AS options
+      FROM order_item_options oio
+      INNER JOIN order_items oi ON oi.id = oio.order_item_id
+      INNER JOIN target_order t ON t.id = oi.order_id
+      GROUP BY oio.order_item_id
+    ),
+    order_items_agg AS (
+      SELECT
+        oi.order_id,
+        jsonb_agg(
+          jsonb_build_object(
+            'id', oi.id,
+            'menuItemId', oi.menu_item_id,
+            'itemNameSnapshot', oi.item_name_snapshot,
+            'basePriceSnapshot', oi.base_price_snapshot::text,
+            'optionsTotalSnapshot', oi.options_total_snapshot::text,
+            'unitPriceSnapshot', oi.unit_price_snapshot::text,
+            'quantity', oi.quantity,
+            'lineTotal', oi.line_total::text,
+            'specialInstructions', oi.special_instructions,
+            'options', COALESCE(io.options, '[]'::jsonb)
+          )
+          ORDER BY oi.created_at ASC, oi.id ASC
+        ) AS items
+      FROM order_items oi
+      INNER JOIN target_order t ON t.id = oi.order_id
+      LEFT JOIN item_opts io ON io.order_item_id = oi.id
+      GROUP BY oi.order_id
     )
-    .limit(1);
+    SELECT
+      t.*,
+      COALESCE(oia.items, '[]'::jsonb) AS items
+    FROM target_order t
+    LEFT JOIN order_items_agg oia ON oia.order_id = t.id
+  `);
 
+  const row = result.rows[0];
   if (!row) return { status: "not_found" };
 
-  if (!token || !timingSafeTokenEqual(row.publicToken, token)) {
+  if (!token || !timingSafeTokenEqual(row.public_token, token)) {
     return { status: "forbidden" };
   }
 
-  const [hydrated] = await hydrateOrders([row]);
-  return { status: "ok", order: hydrated };
+  return { status: "ok", order: mapCteRowToOrderDTO(row) };
 }
 
 export async function getPublicOrdersBatch(
@@ -185,32 +592,104 @@ export async function getPublicOrdersBatch(
 ): Promise<OrderDTO[]> {
   if (pairs.length === 0) return [];
 
-  const [restaurant] = await db
-    .select({ id: restaurants.id })
-    .from(restaurants)
-    .where(and(eq(restaurants.slug, slug), eq(restaurants.isActive, true)))
-    .limit(1);
-
-  if (!restaurant) return [];
-
-  const ids = Array.from(
+  const validIds = Array.from(
     new Set(pairs.map((p) => p.orderId).filter(isValidUuid)),
   );
-  if (ids.length === 0) return [];
-
-  const rows = await db
-    .select()
-    .from(orders)
-    .where(
-      and(eq(orders.restaurantId, restaurant.id), inArray(orders.id, ids)),
-    )
-    .orderBy(desc(orders.createdAt));
+  if (validIds.length === 0) return [];
 
   const tokenById = new Map(pairs.map((p) => [p.orderId, p.token]));
-  const authorizedRows = rows.filter((row) => {
-    const token = tokenById.get(row.id);
-    return Boolean(token && timingSafeTokenEqual(row.publicToken, token));
-  });
+  const idList = sql.join(
+    validIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
 
-  return hydrateOrders(authorizedRows);
+  const result = await db.execute<OrderCteRow>(sql`
+    WITH target_orders AS (
+      SELECT
+        o.id,
+        o.restaurant_id,
+        o.order_number,
+        o.order_date::text AS order_date,
+        o.public_token,
+        o.table_number,
+        o.customer_name,
+        o.customer_note,
+        o.status,
+        o.subtotal_amount::text AS subtotal_amount,
+        o.total_amount::text AS total_amount,
+        o.line_notify_status,
+        o.line_notify_error,
+        o.line_notify_attempts,
+        o.line_notified_at,
+        o.created_at,
+        o.updated_at,
+        r.name AS restaurant_name,
+        r.slug AS restaurant_slug,
+        COALESCE(rs.currency_symbol, '฿') AS currency_symbol
+      FROM orders o
+      INNER JOIN restaurants r
+        ON r.id = o.restaurant_id
+        AND r.slug = ${slug}
+        AND r.is_active = true
+      LEFT JOIN restaurant_settings rs
+        ON rs.restaurant_id = r.id
+      WHERE o.id IN (${idList})
+    ),
+    item_opts AS (
+      SELECT
+        oio.order_item_id,
+        jsonb_agg(
+          jsonb_build_object(
+            'id', oio.id,
+            'optionId', oio.option_id,
+            'optionValueId', oio.option_value_id,
+            'optionNameSnapshot', oio.option_name_snapshot,
+            'optionTypeSnapshot', oio.option_type_snapshot,
+            'valueNameSnapshot', oio.value_name_snapshot,
+            'priceDeltaSnapshot', oio.price_delta_snapshot::text
+          )
+          ORDER BY oio.created_at ASC, oio.id ASC
+        ) AS options
+      FROM order_item_options oio
+      INNER JOIN order_items oi ON oi.id = oio.order_item_id
+      INNER JOIN target_orders t ON t.id = oi.order_id
+      GROUP BY oio.order_item_id
+    ),
+    order_items_agg AS (
+      SELECT
+        oi.order_id,
+        jsonb_agg(
+          jsonb_build_object(
+            'id', oi.id,
+            'menuItemId', oi.menu_item_id,
+            'itemNameSnapshot', oi.item_name_snapshot,
+            'basePriceSnapshot', oi.base_price_snapshot::text,
+            'optionsTotalSnapshot', oi.options_total_snapshot::text,
+            'unitPriceSnapshot', oi.unit_price_snapshot::text,
+            'quantity', oi.quantity,
+            'lineTotal', oi.line_total::text,
+            'specialInstructions', oi.special_instructions,
+            'options', COALESCE(io.options, '[]'::jsonb)
+          )
+          ORDER BY oi.created_at ASC, oi.id ASC
+        ) AS items
+      FROM order_items oi
+      INNER JOIN target_orders t ON t.id = oi.order_id
+      LEFT JOIN item_opts io ON io.order_item_id = oi.id
+      GROUP BY oi.order_id
+    )
+    SELECT
+      t.*,
+      COALESCE(oia.items, '[]'::jsonb) AS items
+    FROM target_orders t
+    LEFT JOIN order_items_agg oia ON oia.order_id = t.id
+    ORDER BY t.created_at DESC, t.id DESC
+  `);
+
+  return result.rows
+    .filter((row) => {
+      const token = tokenById.get(row.id);
+      return Boolean(token && timingSafeTokenEqual(row.public_token, token));
+    })
+    .map(mapCteRowToOrderDTO);
 }

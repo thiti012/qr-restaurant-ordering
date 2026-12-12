@@ -1,11 +1,14 @@
 import { eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
+import { invalidatePublicMenuCache } from "@/lib/cache";
 import { encryptSecret } from "@/lib/crypto";
 import { db, restaurants, restaurantSettings } from "@/lib/db";
 import { settingsUpdateSchema } from "@/lib/validators/admin";
 
 export const dynamic = "force-dynamic";
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
 async function loadSettingsPayload(restaurantId: string) {
   const [restaurant] = await db
@@ -72,9 +75,12 @@ export async function GET(request: NextRequest) {
 
   const payload = await loadSettingsPayload(auth.admin.restaurant.id);
   if (!payload) {
-    return NextResponse.json({ error: "ไม่พบข้อมูลร้านอาหาร" }, { status: 404 });
+    return NextResponse.json(
+      { error: "ไม่พบข้อมูลร้านอาหาร" },
+      { status: 404, headers: NO_STORE_HEADERS },
+    );
   }
-  return NextResponse.json(payload, { status: 200 });
+  return NextResponse.json(payload, { status: 200, headers: NO_STORE_HEADERS });
 }
 
 export async function PUT(request: NextRequest) {
@@ -164,6 +170,10 @@ export async function PUT(request: NextRequest) {
     }
   });
 
+  invalidatePublicMenuCache(auth.admin.restaurant.slug, {
+    includeDefaultSlug: true,
+  });
+
   const payload = await loadSettingsPayload(restaurantId);
-  return NextResponse.json(payload, { status: 200 });
+  return NextResponse.json(payload, { status: 200, headers: NO_STORE_HEADERS });
 }

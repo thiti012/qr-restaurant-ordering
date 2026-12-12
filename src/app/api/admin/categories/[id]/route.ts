@@ -1,11 +1,14 @@
 import { and, eq, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { categories, db, menuItems } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { invalidatePublicMenuCache } from "@/lib/cache";
+import { categories, db, menuItems } from "@/lib/db";
 import { isValidUuid } from "@/lib/order-queries";
 import { categoryPatchSchema } from "@/lib/validators/admin";
 
 export const dynamic = "force-dynamic";
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
 export async function PATCH(
   request: NextRequest,
@@ -16,7 +19,10 @@ export async function PATCH(
 
   const { id } = await context.params;
   if (!isValidUuid(id)) {
-    return NextResponse.json({ error: "รหัสไม่ถูกต้อง" }, { status: 400 });
+    return NextResponse.json(
+      { error: "รหัสไม่ถูกต้อง" },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
   }
 
   let body: unknown;
@@ -25,7 +31,7 @@ export async function PATCH(
   } catch {
     return NextResponse.json(
       { error: "รูปแบบข้อมูลไม่ถูกต้อง" },
-      { status: 400 },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -33,7 +39,7 @@ export async function PATCH(
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "ข้อมูลไม่ถูกต้อง" },
-      { status: 400 },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -61,10 +67,18 @@ export async function PATCH(
     .returning();
 
   if (!updated) {
-    return NextResponse.json({ error: "ไม่พบหมวดหมู่นี้" }, { status: 404 });
+    return NextResponse.json(
+      { error: "ไม่พบหมวดหมู่นี้" },
+      { status: 404, headers: NO_STORE_HEADERS },
+    );
   }
 
-  return NextResponse.json({ category: updated }, { status: 200 });
+  invalidatePublicMenuCache(auth.admin.restaurant.slug);
+
+  return NextResponse.json(
+    { category: updated },
+    { status: 200, headers: NO_STORE_HEADERS },
+  );
 }
 
 export async function DELETE(
@@ -76,7 +90,10 @@ export async function DELETE(
 
   const { id } = await context.params;
   if (!isValidUuid(id)) {
-    return NextResponse.json({ error: "รหัสไม่ถูกต้อง" }, { status: 400 });
+    return NextResponse.json(
+      { error: "รหัสไม่ถูกต้อง" },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
   }
 
   const [countRow] = await db
@@ -94,7 +111,7 @@ export async function DELETE(
       {
         error: `ไม่สามารถลบหมวดหมู่ได้ เนื่องจากยังมีรายการอาหารอยู่ ${countRow.count} รายการ`,
       },
-      { status: 409 },
+      { status: 409, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -109,8 +126,16 @@ export async function DELETE(
     .returning();
 
   if (!deleted) {
-    return NextResponse.json({ error: "ไม่พบหมวดหมู่นี้" }, { status: 404 });
+    return NextResponse.json(
+      { error: "ไม่พบหมวดหมู่นี้" },
+      { status: 404, headers: NO_STORE_HEADERS },
+    );
   }
 
-  return NextResponse.json({ deletedId: deleted.id }, { status: 200 });
+  invalidatePublicMenuCache(auth.admin.restaurant.slug);
+
+  return NextResponse.json(
+    { deletedId: deleted.id },
+    { status: 200, headers: NO_STORE_HEADERS },
+  );
 }

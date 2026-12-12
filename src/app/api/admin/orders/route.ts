@@ -58,28 +58,28 @@ export async function GET(request: NextRequest) {
     if (searchCond) conditions.push(searchCond);
   }
 
-  const rawRows = await db
-    .select()
-    .from(orders)
-    .where(and(...conditions))
-    .orderBy(desc(orders.createdAt))
-    .limit(limit);
+  const todayDate = getBangkokDateString();
+  const [rawRows, todaySummary] = await Promise.all([
+    db
+      .select()
+      .from(orders)
+      .where(and(...conditions))
+      .orderBy(desc(orders.createdAt))
+      .limit(limit),
+    db
+      .select({
+        status: orders.status,
+        count: sql<number>`count(*)::int`,
+        revenue: sql<string>`COALESCE(SUM(${orders.totalAmount}), 0)::text`,
+      })
+      .from(orders)
+      .where(
+        and(eq(orders.restaurantId, restaurantId), eq(orders.orderDate, todayDate)),
+      )
+      .groupBy(orders.status),
+  ]);
 
   const hydrated = await hydrateOrders(rawRows);
-
-  // Today's KPI summary
-  const todayDate = getBangkokDateString();
-  const todaySummary = await db
-    .select({
-      status: orders.status,
-      count: sql<number>`count(*)::int`,
-      revenue: sql<string>`COALESCE(SUM(${orders.totalAmount}), 0)::text`,
-    })
-    .from(orders)
-    .where(
-      and(eq(orders.restaurantId, restaurantId), eq(orders.orderDate, todayDate)),
-    )
-    .groupBy(orders.status);
 
   let totalToday = 0;
   let pendingCount = 0;
@@ -112,6 +112,6 @@ export async function GET(request: NextRequest) {
         activeRevenueToday,
       },
     },
-    { status: 200 },
+    { status: 200, headers: { "Cache-Control": "no-store" } },
   );
 }

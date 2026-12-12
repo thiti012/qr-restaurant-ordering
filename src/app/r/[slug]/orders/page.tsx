@@ -9,6 +9,7 @@ import type { OrderDTO } from "@/lib/order-types";
 import { formatBaht } from "@/lib/pricing";
 import { formatThaiDateTime } from "@/lib/time";
 import { useCart } from "@/store/cart-context";
+import { cacheOrders } from "@/store/order-cache";
 
 export default function CustomerOrderHistoryPage() {
   const params = useParams<{ slug: string }>();
@@ -33,6 +34,7 @@ export default function CustomerOrderHistoryPage() {
       });
       const data = await res.json();
       if (res.ok && Array.isArray(data.orders)) {
+        cacheOrders(data.orders);
         setOrders(data.orders);
       }
     } finally {
@@ -57,6 +59,7 @@ export default function CustomerOrderHistoryPage() {
         });
         const data = await res.json();
         if (!cancelled && res.ok && Array.isArray(data.orders)) {
+          cacheOrders(data.orders);
           setOrders(data.orders);
         }
       } finally {
@@ -87,7 +90,8 @@ export default function CustomerOrderHistoryPage() {
         <div className="mx-auto flex max-w-2xl items-center justify-between">
           <Link
             href={`/r/${slug}`}
-            className="rounded-full border border-[#e8ded1] bg-white px-3.5 py-2 text-xs font-bold text-[#1f1a17] hover:bg-[#f3ece1]"
+            prefetch={true}
+            className="rounded-full border border-[#e8ded1] bg-white px-3.5 py-2 text-xs font-bold text-[#1f1a17] transition hover:bg-[#f3ece1] active:scale-[0.96]"
           >
             ← กลับหน้าเมนู
           </Link>
@@ -97,7 +101,7 @@ export default function CustomerOrderHistoryPage() {
           <button
             type="button"
             onClick={fetchBatchOrders}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#e8ded1] bg-white text-[#c84b31] hover:bg-[#f3ece1]"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#e8ded1] bg-white text-[#c84b31] hover:bg-[#f3ece1] active:scale-[0.95]"
             aria-label="รีเฟรชสถานะ"
           >
             <RefreshCw className="h-4 w-4" />
@@ -123,6 +127,7 @@ export default function CustomerOrderHistoryPage() {
             </p>
             <Link
               href={`/r/${slug}`}
+              prefetch={true}
               className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#c84b31] px-5 py-3 text-sm font-bold text-white"
             >
               <UtensilsCrossed className="h-4 w-4" />

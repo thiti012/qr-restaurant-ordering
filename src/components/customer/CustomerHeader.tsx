@@ -23,7 +23,8 @@ export function CustomerHeader({
           {backHref ? (
             <Link
               href={backHref}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#e8ded1] bg-white text-[#1f1a17] transition hover:bg-[#f3ece1]"
+              prefetch={true}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#e8ded1] bg-white text-[#1f1a17] transition hover:bg-[#f3ece1] active:scale-[0.95]"
               aria-label="ย้อนกลับ"
             >
               <ArrowLeft className="h-5 w-5" />
@@ -62,7 +63,8 @@ export function CustomerHeader({
         <div className="flex shrink-0 items-center gap-2">
           <Link
             href={`/r/${restaurant.slug}/orders`}
-            className="relative flex h-10 items-center gap-1.5 rounded-full border border-[#e8ded1] bg-white px-3 text-xs font-semibold text-[#1f1a17] transition hover:bg-[#f3ece1]"
+            prefetch={true}
+            className="relative flex h-10 items-center gap-1.5 rounded-full border border-[#e8ded1] bg-white px-3 text-xs font-semibold text-[#1f1a17] transition hover:bg-[#f3ece1] active:scale-[0.97]"
             aria-label="ประวัติและสถานะออเดอร์"
           >
             <ClipboardList className="h-4 w-4 text-[#c84b31]" />
@@ -76,7 +78,8 @@ export function CustomerHeader({
 
           <Link
             href={`/r/${restaurant.slug}/cart`}
-            className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#c84b31] text-white shadow-sm transition hover:bg-[#ad3c24]"
+            prefetch={true}
+            className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#c84b31] text-white shadow-sm transition hover:bg-[#ad3c24] active:scale-[0.95]"
             aria-label="ตะกร้าสินค้า"
           >
             <ShoppingBag className="h-4 w-4" />

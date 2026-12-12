@@ -1,14 +1,12 @@
 import { redirect } from "next/navigation";
-import { getDefaultRestaurantSlug } from "@/lib/menu-queries";
-
-export const dynamic = "force-dynamic";
+import { getCachedDefaultRestaurantSlug } from "@/lib/menu-queries";
 
 export default async function HomePage({
   searchParams,
 }: {
   searchParams: Promise<{ table?: string }>;
 }) {
-  const slug = await getDefaultRestaurantSlug();
+  const slug = await getCachedDefaultRestaurantSlug();
   const params = await searchParams;
   const query = params.table
     ? `?table=${encodeURIComponent(params.table)}`

@@ -39,11 +39,13 @@ export function FoodCustomizer({
   item,
   categoryName,
   currencySymbol = "฿",
+  onSuccess,
 }: {
   slug: string;
   item: PublicMenuItemDTO;
   categoryName?: string | null;
   currencySymbol?: string;
+  onSuccess?: () => void;
 }) {
   const router = useRouter();
   const { addItem } = useCart();
@@ -175,9 +177,11 @@ export function FoodCustomizer({
     });
 
     setAddedFeedback(true);
-    setTimeout(() => {
-      router.push(`/r/${slug}`);
-    }, 350);
+    if (onSuccess) {
+      onSuccess();
+      return;
+    }
+    router.push(`/r/${slug}`);
   };
 
   return (
@@ -351,13 +355,13 @@ export function FoodCustomizer({
       </div>
 
       {/* Sticky Bottom Add-to-Cart Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#e8ded1] bg-white/95 px-4 py-3 backdrop-blur-md">
+      <div className="mobile-sticky-cta-bar fixed inset-x-0 bottom-0 z-40 border-t border-[#e8ded1] bg-white/95 px-4 py-3 backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center gap-3">
           <div className="flex items-center rounded-xl border border-[#e8ded1] bg-[#faf7f2] p-1">
             <button
               type="button"
               onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1f1a17] transition hover:bg-white"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1f1a17] transition hover:bg-white active:scale-[0.95]"
               aria-label="ลดจำนวน"
             >
               <Minus className="h-4 w-4" />
@@ -368,7 +372,7 @@ export function FoodCustomizer({
             <button
               type="button"
               onClick={() => setQuantity((q) => Math.min(99, q + 1))}
-              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1f1a17] transition hover:bg-white"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#1f1a17] transition hover:bg-white active:scale-[0.95]"
               aria-label="เพิ่มจำนวน"
             >
               <Plus className="h-4 w-4" />
@@ -380,7 +384,7 @@ export function FoodCustomizer({
             id="add-to-cart-button"
             disabled={!item.isAvailable || addedFeedback}
             onClick={handleAddToCart}
-            className="flex h-12 flex-1 items-center justify-between rounded-xl bg-[#c84b31] px-4 text-sm font-bold text-white shadow-md transition hover:bg-[#ad3c24] disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex h-12 flex-1 items-center justify-between rounded-xl bg-[#c84b31] px-4 text-sm font-bold text-white shadow-md transition hover:bg-[#ad3c24] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <span>
               {!item.isAvailable

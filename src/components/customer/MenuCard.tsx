@@ -9,10 +9,12 @@ export function MenuCard({
   slug,
   item,
   currencySymbol = "฿",
+  onSelect,
 }: {
   slug: string;
   item: PublicMenuItemDTO;
   currencySymbol?: string;
+  onSelect?: (item: PublicMenuItemDTO) => void;
 }) {
   const hasOptions = item.options.length > 0;
 
@@ -57,8 +59,22 @@ export function MenuCard({
   return (
     <Link
       href={`/r/${slug}/menu/${item.id}`}
+      prefetch={false}
+      onClick={(e) => {
+        if (
+          onSelect &&
+          e.button === 0 &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.shiftKey &&
+          !e.altKey
+        ) {
+          e.preventDefault();
+          onSelect(item);
+        }
+      }}
       data-testid={`menu-card-${item.id}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e8ded1] bg-white shadow-[0_2px_10px_rgba(31,26,23,0.04)] transition hover:border-[#c84b31]/50 hover:shadow-[0_6px_20px_rgba(31,26,23,0.08)]"
+      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e8ded1] bg-white shadow-[0_2px_10px_rgba(31,26,23,0.04)] transition hover:border-[#c84b31]/50 hover:shadow-[0_6px_20px_rgba(31,26,23,0.08)] active:scale-[0.99]"
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f3ece1]">
         {item.imageUrl ? (

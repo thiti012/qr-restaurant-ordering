@@ -57,9 +57,11 @@ function createPool(): Pool {
 
   const poolInstance = new Pool({
     connectionString,
-    max: 5,
-    idleTimeoutMillis: 20_000,
+    max: isLocal ? 5 : 3,
+    idleTimeoutMillis: 60_000,
     connectionTimeoutMillis: 10_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
     ssl: isLocal ? false : { rejectUnauthorized: false },
   });
   poolInstance.on("error", (err) => {

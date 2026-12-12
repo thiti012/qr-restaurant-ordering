@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { invalidatePublicMenuCache } from "@/lib/cache";
 import { categories, db, menuItems } from "@/lib/db";
+import { translateBatchThaiToEnglish } from "@/lib/translate";
 import { categoryInputSchema } from "@/lib/validators/admin";
 
 export const dynamic = "force-dynamic";
@@ -61,14 +62,44 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let nameEn = parsed.data.nameEn?.trim() || null;
+  let descriptionEn = parsed.data.descriptionEn?.trim() || null;
+
+  const textsToTranslate: string[] = [];
+  let nameSlot = -1;
+  let descSlot = -1;
+
+  if (!nameEn && parsed.data.name.trim()) {
+    nameSlot = textsToTranslate.length;
+    textsToTranslate.push(parsed.data.name.trim());
+  }
+  if (!descriptionEn && parsed.data.description?.trim()) {
+    descSlot = textsToTranslate.length;
+    textsToTranslate.push(parsed.data.description.trim());
+  }
+
+  if (textsToTranslate.length > 0) {
+    try {
+      const { translations } = await translateBatchThaiToEnglish(textsToTranslate);
+      if (nameSlot >= 0 && translations[nameSlot]) {
+        nameEn = translations[nameSlot];
+      }
+      if (descSlot >= 0 && translations[descSlot]) {
+        descriptionEn = translations[descSlot];
+      }
+    } catch {
+      // Fall back safely without blocking save
+    }
+  }
+
   const [created] = await db
     .insert(categories)
     .values({
       restaurantId: auth.admin.restaurant.id,
       name: parsed.data.name,
-      nameEn: parsed.data.nameEn?.trim() || null,
+      nameEn,
       description: parsed.data.description?.trim() || null,
-      descriptionEn: parsed.data.descriptionEn?.trim() || null,
+      descriptionEn,
       sortOrder: parsed.data.sortOrder,
       isActive: parsed.data.isActive,
     })

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bell, CheckCircle2, Save, Send, Upload } from "lucide-react";
+import { Bell, CheckCircle2, Save, Send, Sparkles, Upload } from "lucide-react";
 
 export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [testingLine, setTestingLine] = useState(false);
+  const [translatingProfile, setTranslatingProfile] = useState(false);
 
   const [name, setName] = useState("");
   const [nameEn, setNameEn] = useState("");
@@ -170,6 +171,86 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const handleTranslateProfile = async () => {
+    if (translatingProfile || saving) return;
+
+    const hasName = name.trim().length > 0;
+    const hasDesc = description.trim().length > 0;
+    const hasAddr = address.trim().length > 0;
+
+    if (!hasName && !hasDesc && !hasAddr) {
+      setFeedback({
+        type: "error",
+        text: "กรุณากรอกข้อมูลร้านภาษาไทยก่อนกดแปลภาษา",
+      });
+      return;
+    }
+
+    const hasEmptyEn =
+      (hasName && !nameEn.trim()) ||
+      (hasDesc && !descriptionEn.trim()) ||
+      (hasAddr && !addressEn.trim());
+
+    const texts: string[] = [];
+    let nameSlot = -1;
+    let descSlot = -1;
+    let addrSlot = -1;
+
+    if (hasName && (!hasEmptyEn || !nameEn.trim())) {
+      nameSlot = texts.length;
+      texts.push(name.trim());
+    }
+    if (hasDesc && (!hasEmptyEn || !descriptionEn.trim())) {
+      descSlot = texts.length;
+      texts.push(description.trim());
+    }
+    if (hasAddr && (!hasEmptyEn || !addressEn.trim())) {
+      addrSlot = texts.length;
+      texts.push(address.trim());
+    }
+    if (texts.length === 0) return;
+
+    setTranslatingProfile(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/admin/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "แปลข้อมูลร้านไม่สำเร็จ",
+        });
+        return;
+      }
+
+      if (nameSlot >= 0 && data.translations?.[nameSlot]) {
+        setNameEn(data.translations[nameSlot]);
+      }
+      if (descSlot >= 0 && data.translations?.[descSlot]) {
+        setDescriptionEn(data.translations[descSlot]);
+      }
+      if (addrSlot >= 0 && data.translations?.[addrSlot]) {
+        setAddressEn(data.translations[addrSlot]);
+      }
+
+      setFeedback({
+        type: "success",
+        text: "แปลข้อมูลร้านเป็นภาษาอังกฤษแล้ว กดบันทึกการตั้งค่าเพื่อใช้งาน",
+      });
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "ไม่สามารถเชื่อมต่อระบบแปลภาษาได้",
+      });
+    } finally {
+      setTranslatingProfile(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="rounded-2xl border border-[#e8ded1] bg-white p-8 text-center text-sm text-[#685d54]">
@@ -190,7 +271,23 @@ export default function AdminSettingsPage() {
       <form onSubmit={handleSave} className="space-y-5">
         {/* Restaurant Profile */}
         <section className="rounded-2xl border border-[#e8ded1] bg-white p-5 shadow-sm">
-          <h2 className="text-base font-bold text-[#1f1a17]">ข้อมูลร้านและโลโก้</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[#1f1a17]">ข้อมูลร้านและโลโก้</h2>
+              <p className="text-[11px] text-[#685d54]">
+                ช่องภาษาอังกฤษที่เว้นว่างไว้จะถูกแปลอัตโนมัติทันทีตอนกดบันทึก
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleTranslateProfile}
+              disabled={translatingProfile || saving}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#2e6f40]/30 bg-[#faf7f2] px-3 py-1.5 text-xs font-bold text-[#2e6f40] transition hover:bg-[#eef7f0] disabled:opacity-60"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {translatingProfile ? "กำลังแปล..." : "แปลข้อมูลร้านเป็นอังกฤษอัตโนมัติ"}
+            </button>
+          </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-4">
             {logoUrl ? (

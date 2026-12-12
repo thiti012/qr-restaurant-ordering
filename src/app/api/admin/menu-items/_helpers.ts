@@ -11,6 +11,7 @@ import {
   type SelectionType,
 } from "@/lib/db";
 import { toDecimalString, toSatang } from "@/lib/pricing";
+import { translateBatchThaiToEnglish } from "@/lib/translate";
 import type { optionGroupInputSchema } from "@/lib/validators/admin";
 
 export const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
@@ -274,4 +275,258 @@ export async function insertMenuOptionsBatch(
   if (valueRows.length > 0) {
     await tx.insert(menuOptionValues).values(valueRows);
   }
+}
+
+export async function autoFillMenuOptionsEnglish(
+  options: MenuOptionGroupInput[],
+): Promise<MenuOptionGroupInput[]> {
+  if (options.length === 0) return options;
+
+  const textsToTranslate: string[] = [];
+  const groupSlotMap = new Map<number, number>();
+  const valueSlotMap = new Map<string, number>();
+
+  options.forEach((group, groupIndex) => {
+    if (!group.nameEn?.trim() && group.name.trim()) {
+      groupSlotMap.set(groupIndex, textsToTranslate.length);
+      textsToTranslate.push(group.name.trim());
+    }
+    group.values.forEach((val, valueIndex) => {
+      if (!val.nameEn?.trim() && val.name.trim()) {
+        valueSlotMap.set(`${groupIndex}:${valueIndex}`, textsToTranslate.length);
+        textsToTranslate.push(val.name.trim());
+      }
+    });
+  });
+
+  if (textsToTranslate.length === 0) return options;
+
+  try {
+    const { translations } = await translateBatchThaiToEnglish(textsToTranslate);
+    return options.map((group, groupIndex) => {
+      const groupSlot = groupSlotMap.get(groupIndex);
+      const nextGroupNameEn =
+        groupSlot !== undefined
+          ? translations[groupSlot] || group.nameEn?.trim() || null
+          : group.nameEn?.trim() || null;
+
+      return {
+        ...group,
+        nameEn: nextGroupNameEn,
+        values: group.values.map((val, valueIndex) => {
+          const valSlot = valueSlotMap.get(`${groupIndex}:${valueIndex}`);
+          const nextValueNameEn =
+            valSlot !== undefined
+              ? translations[valSlot] || val.nameEn?.trim() || null
+              : val.nameEn?.trim() || null;
+          return {
+            ...val,
+            nameEn: nextValueNameEn,
+          };
+        }),
+      };
+    });
+  } catch {
+    return options;
+  }
+}
+
+export async function autoFillMenuItemCreateEnglish<
+  T extends {
+    name: string;
+    nameEn?: string | null;
+    description?: string | null;
+    descriptionEn?: string | null;
+    options?: MenuOptionGroupInput[];
+  },
+>(data: T): Promise<T> {
+  const texts: string[] = [];
+  let nameSlot = -1;
+  let descSlot = -1;
+  const groupSlotMap = new Map<number, number>();
+  const valueSlotMap = new Map<string, number>();
+
+  if (!data.nameEn?.trim() && data.name.trim()) {
+    nameSlot = texts.length;
+    texts.push(data.name.trim());
+  }
+
+  if (!data.descriptionEn?.trim() && data.description?.trim()) {
+    descSlot = texts.length;
+    texts.push(data.description.trim());
+  }
+
+  const options = data.options ?? [];
+  options.forEach((group, groupIndex) => {
+    if (!group.nameEn?.trim() && group.name.trim()) {
+      groupSlotMap.set(groupIndex, texts.length);
+      texts.push(group.name.trim());
+    }
+    group.values.forEach((val, valueIndex) => {
+      if (!val.nameEn?.trim() && val.name.trim()) {
+        valueSlotMap.set(`${groupIndex}:${valueIndex}`, texts.length);
+        texts.push(val.name.trim());
+      }
+    });
+  });
+
+  if (texts.length === 0) return data;
+
+  try {
+    const { translations } = await translateBatchThaiToEnglish(texts);
+    return {
+      ...data,
+      nameEn:
+        nameSlot >= 0
+          ? translations[nameSlot] || data.nameEn?.trim() || null
+          : data.nameEn?.trim() || null,
+      descriptionEn:
+        descSlot >= 0
+          ? translations[descSlot] || data.descriptionEn?.trim() || null
+          : data.descriptionEn?.trim() || null,
+      options: data.options
+        ? options.map((group, groupIndex) => {
+            const gSlot = groupSlotMap.get(groupIndex);
+            return {
+              ...group,
+              nameEn:
+                gSlot !== undefined
+                  ? translations[gSlot] || group.nameEn?.trim() || null
+                  : group.nameEn?.trim() || null,
+              values: group.values.map((val, valueIndex) => {
+                const vSlot = valueSlotMap.get(`${groupIndex}:${valueIndex}`);
+                return {
+                  ...val,
+                  nameEn:
+                    vSlot !== undefined
+                      ? translations[vSlot] || val.nameEn?.trim() || null
+                      : val.nameEn?.trim() || null,
+                };
+              }),
+            };
+          })
+        : undefined,
+    };
+  } catch {
+    return data;
+  }
+}
+
+export async function autoFillMenuItemPatchEnglish(
+  data: {
+    name?: string;
+    nameEn?: string | null;
+    description?: string | null;
+    descriptionEn?: string | null;
+    options?: MenuOptionGroupInput[];
+  },
+  existing: {
+    name: string;
+    nameEn: string | null;
+    description: string | null;
+    descriptionEn: string | null;
+  },
+): Promise<{
+  nameEn?: string | null;
+  descriptionEn?: string | null;
+  options?: MenuOptionGroupInput[];
+}> {
+  const texts: string[] = [];
+  let nameSlot = -1;
+  let descSlot = -1;
+  const groupSlotMap = new Map<number, number>();
+  const valueSlotMap = new Map<string, number>();
+
+  const shouldTranslateName =
+    data.name !== undefined &&
+    Boolean(data.name.trim()) &&
+    (data.nameEn === null ||
+      data.nameEn === "" ||
+      (data.nameEn === undefined && !existing.nameEn?.trim()));
+
+  if (shouldTranslateName && data.name) {
+    nameSlot = texts.length;
+    texts.push(data.name.trim());
+  }
+
+  const shouldTranslateDesc =
+    data.description !== undefined &&
+    Boolean(data.description?.trim()) &&
+    (data.descriptionEn === null ||
+      data.descriptionEn === "" ||
+      (data.descriptionEn === undefined && !existing.descriptionEn?.trim()));
+
+  if (shouldTranslateDesc && data.description) {
+    descSlot = texts.length;
+    texts.push(data.description.trim());
+  }
+
+  const options = data.options;
+  if (options) {
+    options.forEach((group, groupIndex) => {
+      if (!group.nameEn?.trim() && group.name.trim()) {
+        groupSlotMap.set(groupIndex, texts.length);
+        texts.push(group.name.trim());
+      }
+      group.values.forEach((val, valueIndex) => {
+        if (!val.nameEn?.trim() && val.name.trim()) {
+          valueSlotMap.set(`${groupIndex}:${valueIndex}`, texts.length);
+          texts.push(val.name.trim());
+        }
+      });
+    });
+  }
+
+  let translations: Array<string | null> = [];
+  if (texts.length > 0) {
+    try {
+      const res = await translateBatchThaiToEnglish(texts);
+      translations = res.translations;
+    } catch {
+      translations = [];
+    }
+  }
+
+  const resolvedNameEn =
+    nameSlot >= 0
+      ? translations[nameSlot] || data.nameEn?.trim() || null
+      : data.nameEn !== undefined
+        ? data.nameEn?.trim() || null
+        : undefined;
+
+  const resolvedDescriptionEn =
+    descSlot >= 0
+      ? translations[descSlot] || data.descriptionEn?.trim() || null
+      : data.descriptionEn !== undefined
+        ? data.descriptionEn?.trim() || null
+        : undefined;
+
+  const resolvedOptions = options
+    ? options.map((group, groupIndex) => {
+        const gSlot = groupSlotMap.get(groupIndex);
+        return {
+          ...group,
+          nameEn:
+            gSlot !== undefined
+              ? translations[gSlot] || group.nameEn?.trim() || null
+              : group.nameEn?.trim() || null,
+          values: group.values.map((val, valueIndex) => {
+            const vSlot = valueSlotMap.get(`${groupIndex}:${valueIndex}`);
+            return {
+              ...val,
+              nameEn:
+                vSlot !== undefined
+                  ? translations[vSlot] || val.nameEn?.trim() || null
+                  : val.nameEn?.trim() || null,
+            };
+          }),
+        };
+      })
+    : undefined;
+
+  return {
+    nameEn: resolvedNameEn,
+    descriptionEn: resolvedDescriptionEn,
+    options: resolvedOptions,
+  };
 }

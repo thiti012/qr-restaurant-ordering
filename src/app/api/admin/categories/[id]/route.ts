@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { invalidatePublicMenuCache } from "@/lib/cache";
 import { categories, db, menuItems } from "@/lib/db";
 import { isValidUuid } from "@/lib/order-queries";
+import { translateBatchThaiToEnglish } from "@/lib/translate";
 import { categoryPatchSchema } from "@/lib/validators/admin";
 
 export const dynamic = "force-dynamic";
@@ -43,18 +44,92 @@ export async function PATCH(
     );
   }
 
+  const [existing] = await db
+    .select({
+      id: categories.id,
+      name: categories.name,
+      nameEn: categories.nameEn,
+      description: categories.description,
+      descriptionEn: categories.descriptionEn,
+    })
+    .from(categories)
+    .where(
+      and(
+        eq(categories.id, id),
+        eq(categories.restaurantId, auth.admin.restaurant.id),
+      ),
+    )
+    .limit(1);
+
+  if (!existing) {
+    return NextResponse.json(
+      { error: "ไม่พบหมวดหมู่" },
+      { status: 404, headers: NO_STORE_HEADERS },
+    );
+  }
+
+  const textsToTranslate: string[] = [];
+  let nameSlot = -1;
+  let descSlot = -1;
+
+  const shouldTranslateName =
+    parsed.data.name !== undefined &&
+    Boolean(parsed.data.name.trim()) &&
+    (parsed.data.nameEn === null ||
+      parsed.data.nameEn === "" ||
+      (parsed.data.nameEn === undefined && !existing.nameEn?.trim()));
+
+  if (shouldTranslateName && parsed.data.name) {
+    nameSlot = textsToTranslate.length;
+    textsToTranslate.push(parsed.data.name.trim());
+  }
+
+  const shouldTranslateDesc =
+    parsed.data.description !== undefined &&
+    Boolean(parsed.data.description?.trim()) &&
+    (parsed.data.descriptionEn === null ||
+      parsed.data.descriptionEn === "" ||
+      (parsed.data.descriptionEn === undefined && !existing.descriptionEn?.trim()));
+
+  if (shouldTranslateDesc && parsed.data.description) {
+    descSlot = textsToTranslate.length;
+    textsToTranslate.push(parsed.data.description.trim());
+  }
+
+  let translations: Array<string | null> = [];
+  if (textsToTranslate.length > 0) {
+    try {
+      const res = await translateBatchThaiToEnglish(textsToTranslate);
+      translations = res.translations;
+    } catch {
+      translations = [];
+    }
+  }
+
+  const resolvedNameEn =
+    nameSlot >= 0
+      ? translations[nameSlot] || parsed.data.nameEn?.trim() || null
+      : parsed.data.nameEn !== undefined
+        ? parsed.data.nameEn?.trim() || null
+        : undefined;
+
+  const resolvedDescriptionEn =
+    descSlot >= 0
+      ? translations[descSlot] || parsed.data.descriptionEn?.trim() || null
+      : parsed.data.descriptionEn !== undefined
+        ? parsed.data.descriptionEn?.trim() || null
+        : undefined;
+
   const [updated] = await db
     .update(categories)
     .set({
       ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-      ...(parsed.data.nameEn !== undefined
-        ? { nameEn: parsed.data.nameEn?.trim() || null }
-        : {}),
+      ...(resolvedNameEn !== undefined ? { nameEn: resolvedNameEn } : {}),
       ...(parsed.data.description !== undefined
         ? { description: parsed.data.description?.trim() || null }
         : {}),
-      ...(parsed.data.descriptionEn !== undefined
-        ? { descriptionEn: parsed.data.descriptionEn?.trim() || null }
+      ...(resolvedDescriptionEn !== undefined
+        ? { descriptionEn: resolvedDescriptionEn }
         : {}),
       ...(parsed.data.sortOrder !== undefined
         ? { sortOrder: parsed.data.sortOrder }

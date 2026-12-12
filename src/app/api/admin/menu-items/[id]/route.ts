@@ -7,6 +7,7 @@ import { isValidUuid } from "@/lib/order-queries";
 import { toDecimalString, toSatang } from "@/lib/pricing";
 import { menuItemPatchSchema } from "@/lib/validators/admin";
 import {
+  autoFillMenuItemPatchEnglish,
   insertMenuOptionsBatch,
   loadAdminMenuItemById,
   NO_STORE_HEADERS,
@@ -101,6 +102,8 @@ export async function PATCH(
     }
   }
 
+  const autoEn = await autoFillMenuItemPatchEnglish(parsed.data, existing);
+
   await db.transaction(async (tx) => {
     await tx
       .update(menuItems)
@@ -109,14 +112,12 @@ export async function PATCH(
           ? { categoryId: parsed.data.categoryId }
           : {}),
         ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
-        ...(parsed.data.nameEn !== undefined
-          ? { nameEn: parsed.data.nameEn?.trim() || null }
-          : {}),
+        ...(autoEn.nameEn !== undefined ? { nameEn: autoEn.nameEn } : {}),
         ...(parsed.data.description !== undefined
           ? { description: parsed.data.description?.trim() || null }
           : {}),
-        ...(parsed.data.descriptionEn !== undefined
-          ? { descriptionEn: parsed.data.descriptionEn?.trim() || null }
+        ...(autoEn.descriptionEn !== undefined
+          ? { descriptionEn: autoEn.descriptionEn }
           : {}),
         ...(parsed.data.imageUrl !== undefined
           ? { imageUrl: parsed.data.imageUrl || null }
@@ -148,7 +149,7 @@ export async function PATCH(
         tx,
         auth.admin.restaurant.id,
         id,
-        parsed.data.options,
+        autoEn.options ?? parsed.data.options,
       );
     }
   });

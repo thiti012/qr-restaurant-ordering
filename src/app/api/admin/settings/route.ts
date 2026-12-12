@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { invalidatePublicMenuCache } from "@/lib/cache";
 import { encryptSecret } from "@/lib/crypto";
 import { db, restaurants, restaurantSettings } from "@/lib/db";
+import { translateBatchThaiToEnglish } from "@/lib/translate";
 import { settingsUpdateSchema } from "@/lib/validators/admin";
 
 export const dynamic = "force-dynamic";
@@ -111,23 +112,108 @@ export async function PUT(request: NextRequest) {
   const restaurantId = auth.admin.restaurant.id;
   const data = parsed.data;
 
+  const [existingRestaurant] = await db
+    .select({
+      nameEn: restaurants.nameEn,
+      descriptionEn: restaurants.descriptionEn,
+      addressEn: restaurants.addressEn,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId))
+    .limit(1);
+
+  if (!existingRestaurant) {
+    return NextResponse.json(
+      { error: "ไม่พบข้อมูลร้านอาหาร" },
+      { status: 404 },
+    );
+  }
+
+  const textsToTranslate: string[] = [];
+  let nameSlot = -1;
+  let descSlot = -1;
+  let addressSlot = -1;
+
+  const shouldTranslateName =
+    Boolean(data.name.trim()) &&
+    (data.nameEn === null ||
+      data.nameEn === "" ||
+      (data.nameEn === undefined && !existingRestaurant.nameEn?.trim()));
+
+  if (shouldTranslateName) {
+    nameSlot = textsToTranslate.length;
+    textsToTranslate.push(data.name.trim());
+  }
+
+  const shouldTranslateDesc =
+    Boolean(data.description?.trim()) &&
+    (data.descriptionEn === null ||
+      data.descriptionEn === "" ||
+      (data.descriptionEn === undefined &&
+        !existingRestaurant.descriptionEn?.trim()));
+
+  if (shouldTranslateDesc && data.description) {
+    descSlot = textsToTranslate.length;
+    textsToTranslate.push(data.description.trim());
+  }
+
+  const shouldTranslateAddress =
+    Boolean(data.address?.trim()) &&
+    (data.addressEn === null ||
+      data.addressEn === "" ||
+      (data.addressEn === undefined && !existingRestaurant.addressEn?.trim()));
+
+  if (shouldTranslateAddress && data.address) {
+    addressSlot = textsToTranslate.length;
+    textsToTranslate.push(data.address.trim());
+  }
+
+  let translations: Array<string | null> = [];
+  if (textsToTranslate.length > 0) {
+    try {
+      const res = await translateBatchThaiToEnglish(textsToTranslate);
+      translations = res.translations;
+    } catch {
+      translations = [];
+    }
+  }
+
+  const resolvedNameEn =
+    nameSlot >= 0
+      ? translations[nameSlot] || data.nameEn?.trim() || null
+      : data.nameEn !== undefined
+        ? data.nameEn?.trim() || null
+        : undefined;
+
+  const resolvedDescriptionEn =
+    descSlot >= 0
+      ? translations[descSlot] || data.descriptionEn?.trim() || null
+      : data.descriptionEn !== undefined
+        ? data.descriptionEn?.trim() || null
+        : undefined;
+
+  const resolvedAddressEn =
+    addressSlot >= 0
+      ? translations[addressSlot] || data.addressEn?.trim() || null
+      : data.addressEn !== undefined
+        ? data.addressEn?.trim() || null
+        : undefined;
+
   await db.transaction(async (tx) => {
     await tx
       .update(restaurants)
       .set({
         name: data.name,
-        ...(data.nameEn !== undefined
-          ? { nameEn: data.nameEn?.trim() || null }
-          : {}),
+        ...(resolvedNameEn !== undefined ? { nameEn: resolvedNameEn } : {}),
         description: data.description?.trim() || null,
-        ...(data.descriptionEn !== undefined
-          ? { descriptionEn: data.descriptionEn?.trim() || null }
+        ...(resolvedDescriptionEn !== undefined
+          ? { descriptionEn: resolvedDescriptionEn }
           : {}),
         logoUrl: data.logoUrl || null,
         phone: data.phone ?? null,
         address: data.address?.trim() || null,
-        ...(data.addressEn !== undefined
-          ? { addressEn: data.addressEn?.trim() || null }
+        ...(resolvedAddressEn !== undefined
+          ? { addressEn: resolvedAddressEn }
           : {}),
         updatedAt: new Date(),
       })

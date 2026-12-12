@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Edit3, FolderPlus, Plus, Power, Trash2, X } from "lucide-react";
+import { Edit3, FolderPlus, Plus, Power, Sparkles, Trash2, X } from "lucide-react";
 import {
   MenuFormModal,
   type AdminCategoryItem,
@@ -33,6 +33,7 @@ export default function AdminMenuPage() {
   const [editCatDesc, setEditCatDesc] = useState("");
   const [editCatDescEn, setEditCatDescEn] = useState("");
   const [savingCat, setSavingCat] = useState(false);
+  const [translatingCat, setTranslatingCat] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
@@ -122,6 +123,84 @@ export default function AdminMenuPage() {
     }
   };
 
+  const handleTranslateNewCategory = async () => {
+    if (translatingCat) return;
+    if (!newCategoryName.trim()) {
+      setCatError("กรุณากรอกชื่อหมวดหมู่ภาษาไทยก่อนกดแปล");
+      return;
+    }
+    setTranslatingCat(true);
+    setCatError(null);
+    try {
+      const res = await fetch("/api/admin/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts: [newCategoryName.trim()] }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCatError(data.error || "แปลชื่อหมวดหมู่ไม่สำเร็จ");
+        return;
+      }
+      if (data.translations?.[0]) {
+        setNewCategoryNameEn(data.translations[0]);
+      }
+    } catch {
+      setCatError("ไม่สามารถเชื่อมต่อระบบแปลภาษาได้");
+    } finally {
+      setTranslatingCat(false);
+    }
+  };
+
+  const handleTranslateEditCategory = async () => {
+    if (translatingCat) return;
+    const hasName = editCatName.trim().length > 0;
+    const hasDesc = editCatDesc.trim().length > 0;
+    if (!hasName && !hasDesc) return;
+
+    const hasEmptyEn =
+      (hasName && !editCatNameEn.trim()) || (hasDesc && !editCatDescEn.trim());
+
+    const texts: string[] = [];
+    let nameSlot = -1;
+    let descSlot = -1;
+
+    if (hasName && (!hasEmptyEn || !editCatNameEn.trim())) {
+      nameSlot = texts.length;
+      texts.push(editCatName.trim());
+    }
+    if (hasDesc && (!hasEmptyEn || !editCatDescEn.trim())) {
+      descSlot = texts.length;
+      texts.push(editCatDesc.trim());
+    }
+    if (texts.length === 0) return;
+
+    setTranslatingCat(true);
+    setCatError(null);
+    try {
+      const res = await fetch("/api/admin/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCatError(data.error || "แปลหมวดหมู่ไม่สำเร็จ");
+        return;
+      }
+      if (nameSlot >= 0 && data.translations?.[nameSlot]) {
+        setEditCatNameEn(data.translations[nameSlot]);
+      }
+      if (descSlot >= 0 && data.translations?.[descSlot]) {
+        setEditCatDescEn(data.translations[descSlot]);
+      }
+    } catch {
+      setCatError("ไม่สามารถเชื่อมต่อระบบแปลภาษาได้");
+    } finally {
+      setTranslatingCat(false);
+    }
+  };
+
   const handleDeleteCategory = async (cat: AdminCategoryItem) => {
     setCatError(null);
     const res = await fetch(`/api/admin/categories/${cat.id}`, {
@@ -205,13 +284,25 @@ export default function AdminMenuPage() {
             placeholder="ชื่อหมวดหมู่ใหม่ (ไทย) เช่น ของหวาน"
             className="h-10 min-w-[170px] flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
           />
-          <input
-            type="text"
-            value={newCategoryNameEn}
-            onChange={(e) => setNewCategoryNameEn(e.target.value)}
-            placeholder="Category Name (EN - ไม่บังคับ)"
-            className="h-10 min-w-[170px] flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
-          />
+          <div className="flex min-w-[220px] flex-1 items-center gap-1.5">
+            <input
+              type="text"
+              value={newCategoryNameEn}
+              onChange={(e) => setNewCategoryNameEn(e.target.value)}
+              placeholder="Category Name (EN - ไม่บังคับ)"
+              className="h-10 min-w-0 flex-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
+            />
+            <button
+              type="button"
+              onClick={handleTranslateNewCategory}
+              disabled={translatingCat}
+              title="แปลชื่อหมวดหมู่เป็นภาษาอังกฤษ"
+              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl border border-[#2e6f40]/30 bg-[#faf7f2] px-2.5 text-[11px] font-bold text-[#2e6f40] hover:bg-[#eef7f0] disabled:opacity-60"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {translatingCat ? "..." : "แปล EN"}
+            </button>
+          </div>
           <input
             type="text"
             value={newCategoryDesc}
@@ -226,6 +317,10 @@ export default function AdminMenuPage() {
             + เพิ่มหมวดหมู่
           </button>
         </form>
+
+        <p className="mt-2 text-[11px] text-[#685d54]">
+          สามารถเว้นว่างช่องภาษาอังกฤษได้ ระบบจะแปลให้อัตโนมัติทันทีเมื่อกดเพิ่มหรือบันทึกหมวดหมู่
+        </p>
 
         {catError && (
           <p className="mt-2 text-xs font-semibold text-red-600">{catError}</p>
@@ -421,6 +516,20 @@ export default function AdminMenuPage() {
             </div>
 
             <form onSubmit={handleSaveCategoryEdit} className="mt-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 py-2">
+                <span className="text-[11px] text-[#685d54]">
+                  เว้นว่างได้ ระบบจะแปลให้ตอนบันทึก
+                </span>
+                <button
+                  type="button"
+                  onClick={handleTranslateEditCategory}
+                  disabled={translatingCat || savingCat}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#2e6f40]/30 bg-white px-2.5 py-1 text-[11px] font-bold text-[#2e6f40] hover:bg-[#eef7f0] disabled:opacity-60"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {translatingCat ? "กำลังแปล..." : "แปลภาษาอังกฤษอัตโนมัติ"}
+                </button>
+              </div>
               <div>
                 <label className="block text-xs font-bold text-[#1f1a17]">
                   ชื่อหมวดหมู่ (ไทย) *

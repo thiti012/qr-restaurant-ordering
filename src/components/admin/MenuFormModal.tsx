@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Upload, X } from "lucide-react";
+import { Sparkles, Upload, X } from "lucide-react";
 import {
   OptionGroupEditor,
   type EditableOptionGroup,
@@ -70,8 +70,127 @@ export function MenuFormModal({
   );
 
   const [uploading, setUploading] = useState(false);
+  const [translating, setTranslating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [translateNotice, setTranslateNotice] = useState<string | null>(null);
+
+  const handleAutoTranslate = async () => {
+    if (translating || saving) return;
+
+    const hasNameTh = name.trim().length > 0;
+    const hasDescTh = description.trim().length > 0;
+    const hasAnyOptionTh = options.some(
+      (g) => g.name.trim().length > 0 || g.values.some((v) => v.name.trim().length > 0),
+    );
+
+    if (!hasNameTh && !hasDescTh && !hasAnyOptionTh) {
+      setTranslateNotice("กรุณากรอกชื่ออาหารหรือข้อความภาษาไทยก่อนกดแปล");
+      return;
+    }
+
+    const hasEmptyEn =
+      (hasNameTh && !nameEn.trim()) ||
+      (hasDescTh && !descriptionEn.trim()) ||
+      options.some(
+        (g) =>
+          (g.name.trim().length > 0 && !(g.nameEn ?? "").trim()) ||
+          g.values.some((v) => v.name.trim().length > 0 && !(v.nameEn ?? "").trim()),
+      );
+
+    const texts: string[] = [];
+    let nameSlot = -1;
+    let descSlot = -1;
+    const groupSlots = new Map<number, number>();
+    const valueSlots = new Map<string, number>();
+
+    if (hasNameTh && (!hasEmptyEn || !nameEn.trim())) {
+      nameSlot = texts.length;
+      texts.push(name.trim());
+    }
+    if (hasDescTh && (!hasEmptyEn || !descriptionEn.trim())) {
+      descSlot = texts.length;
+      texts.push(description.trim());
+    }
+    options.forEach((group, groupIdx) => {
+      if (group.name.trim() && (!hasEmptyEn || !(group.nameEn ?? "").trim())) {
+        groupSlots.set(groupIdx, texts.length);
+        texts.push(group.name.trim());
+      }
+      group.values.forEach((val, valIdx) => {
+        if (val.name.trim() && (!hasEmptyEn || !(val.nameEn ?? "").trim())) {
+          valueSlots.set(`${groupIdx}:${valIdx}`, texts.length);
+          texts.push(val.name.trim());
+        }
+      });
+    });
+
+    if (texts.length === 0) return;
+
+    setTranslating(true);
+    setError(null);
+    setTranslateNotice(null);
+
+    try {
+      const res = await fetch("/api/admin/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "ไม่สามารถแปลภาษาได้ในขณะนี้");
+        return;
+      }
+
+      const translations: Array<string | null> = Array.isArray(data.translations)
+        ? data.translations
+        : [];
+
+      const translatedName = nameSlot >= 0 ? translations[nameSlot] : null;
+      if (translatedName) {
+        setNameEn(translatedName);
+      }
+
+      const translatedDesc = descSlot >= 0 ? translations[descSlot] : null;
+      if (translatedDesc) {
+        setDescriptionEn(translatedDesc);
+      }
+
+      if (groupSlots.size > 0 || valueSlots.size > 0) {
+        setOptions((prev) =>
+          prev.map((group, gIdx) => {
+            const gSlot = groupSlots.get(gIdx);
+            const gTranslated =
+              gSlot !== undefined ? translations[gSlot] : null;
+            const nextGroupEn = gTranslated || group.nameEn;
+
+            return {
+              ...group,
+              nameEn: nextGroupEn,
+              values: group.values.map((val, vIdx) => {
+                const vSlot = valueSlots.get(`${gIdx}:${vIdx}`);
+                const vTranslated =
+                  vSlot !== undefined ? translations[vSlot] : null;
+                return {
+                  ...val,
+                  nameEn: vTranslated || val.nameEn,
+                };
+              }),
+            };
+          }),
+        );
+      }
+
+      setTranslateNotice(
+        "เติมคำแปลภาษาอังกฤษแล้ว สามารถปรับแก้ข้อความได้ตามต้องการก่อนบันทึก",
+      );
+    } catch {
+      setError("ไม่สามารถเชื่อมต่อระบบแปลภาษาได้");
+    } finally {
+      setTranslating(false);
+    }
+  };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -171,12 +290,35 @@ export function MenuFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e8ded1] bg-[#faf7f2] px-3.5 py-2.5">
+            <p className="text-[11px] leading-relaxed text-[#685d54]">
+              สามารถเว้นว่างช่องภาษาอังกฤษไว้ได้ ระบบจะแปลให้อัตโนมัติทันทีตอนกดบันทึก
+            </p>
+            <button
+              type="button"
+              id="auto-translate-menu-btn"
+              onClick={handleAutoTranslate}
+              disabled={translating || saving}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#2e6f40]/30 bg-white px-3 py-1.5 text-xs font-bold text-[#2e6f40] shadow-xs transition hover:bg-[#eef7f0] disabled:opacity-60"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {translating ? "กำลังแปล..." : "แปลภาษาอังกฤษอัตโนมัติ (TH → EN)"}
+            </button>
+          </div>
+
+          {translateNotice && (
+            <p className="rounded-xl bg-[#eef7f0] px-3 py-2 text-xs font-medium text-[#2e6f40]">
+              {translateNotice}
+            </p>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-[#1f1a17]">
                 ชื่ออาหาร (ภาษาไทย) *
               </label>
               <input
+                id="menu-name-th-input"
                 type="text"
                 required
                 value={name}
@@ -191,6 +333,7 @@ export function MenuFormModal({
                 ชื่ออาหาร (English - ไม่บังคับ)
               </label>
               <input
+                id="menu-name-en-input"
                 type="text"
                 value={nameEn}
                 onChange={(e) => setNameEn(e.target.value)}
@@ -256,6 +399,7 @@ export function MenuFormModal({
                 รายละเอียดอาหาร (ภาษาไทย)
               </label>
               <textarea
+                id="menu-desc-th-input"
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -269,6 +413,7 @@ export function MenuFormModal({
                 รายละเอียดอาหาร (English - ไม่บังคับ)
               </label>
               <textarea
+                id="menu-desc-en-input"
                 rows={2}
                 value={descriptionEn}
                 onChange={(e) => setDescriptionEn(e.target.value)}

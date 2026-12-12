@@ -6,6 +6,7 @@ import { categories, db, menuItems } from "@/lib/db";
 import { toDecimalString, toSatang } from "@/lib/pricing";
 import { menuItemCreateSchema } from "@/lib/validators/admin";
 import {
+  autoFillMenuItemCreateEnglish,
   insertMenuOptionsBatch,
   loadAdminMenuItemById,
   loadAdminMenuItems,
@@ -66,21 +67,24 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const enriched = await autoFillMenuItemCreateEnglish(parsed.data);
+
   const itemValues = {
     restaurantId: auth.admin.restaurant.id,
-    categoryId: parsed.data.categoryId,
-    name: parsed.data.name,
-    nameEn: parsed.data.nameEn?.trim() || null,
-    description: parsed.data.description?.trim() || null,
-    descriptionEn: parsed.data.descriptionEn?.trim() || null,
-    imageUrl: parsed.data.imageUrl || null,
-    basePrice: toDecimalString(toSatang(parsed.data.basePrice)),
-    isAvailable: parsed.data.isAvailable,
-    sortOrder: parsed.data.sortOrder,
+    categoryId: enriched.categoryId,
+    name: enriched.name,
+    nameEn: enriched.nameEn?.trim() || null,
+    description: enriched.description?.trim() || null,
+    descriptionEn: enriched.descriptionEn?.trim() || null,
+    imageUrl: enriched.imageUrl || null,
+    basePrice: toDecimalString(toSatang(enriched.basePrice)),
+    isAvailable: enriched.isAvailable,
+    sortOrder: enriched.sortOrder,
   };
 
   let createdId: string;
-  if (parsed.data.options.length === 0) {
+  const resolvedOptions = enriched.options ?? [];
+  if (resolvedOptions.length === 0) {
     const [insertedItem] = await db
       .insert(menuItems)
       .values(itemValues)
@@ -97,7 +101,7 @@ export async function POST(request: NextRequest) {
         tx,
         auth.admin.restaurant.id,
         insertedItem.id,
-        parsed.data.options,
+        resolvedOptions,
       );
 
       return insertedItem.id;

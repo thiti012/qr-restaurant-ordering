@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, RotateCw, Search } from "lucide-react";
+import { Edit3, Printer, RefreshCw, RotateCw, Search } from "lucide-react";
+import type { AdminCategoryItem } from "@/components/admin/MenuFormModal";
+import {
+  OrderBillModal,
+  type BillPickerMenuItem,
+} from "@/components/admin/OrderBillModal";
+import { ReceiptPrintModal } from "@/components/admin/ReceiptPrintModal";
 import {
   LINE_NOTIFY_STATUS_META,
   ORDER_STATUS_META,
@@ -12,6 +18,7 @@ import type { OrderDTO } from "@/lib/order-types";
 import { formatBaht } from "@/lib/pricing";
 import { formatThaiDateTime, getBangkokDateString } from "@/lib/time";
 import { TTSAnnouncer } from "@/components/admin/TTSAnnouncer";
+import type { UserRole } from "@/lib/session";
 
 const STATUS_TABS: Array<{ key: "all" | OrderStatus; label: string }> = [
   { key: "all", label: "ทั้งหมด" },
@@ -32,6 +39,15 @@ export default function AdminOrdersPage() {
   );
   const [search, setSearch] = useState("");
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+
+  const [userRole, setUserRole] = useState<UserRole | null>(null);
+  const [categories, setCategories] = useState<AdminCategoryItem[]>([]);
+  const [menuItems, setMenuItems] = useState<BillPickerMenuItem[]>([]);
+  const [billModalState, setBillModalState] = useState<{
+    order: OrderDTO;
+    mode: "complete" | "edit";
+  } | null>(null);
+  const [printOrder, setPrintOrder] = useState<OrderDTO | null>(null);
 
   const seenOrderIdsRef = useRef<Set<string> | null>(null);
   const onNewOrdersCallbacksRef = useRef<((orders: OrderDTO[]) => void) | null>(
@@ -80,8 +96,46 @@ export default function AdminOrdersPage() {
   }, [statusFilter, dateFilter, search, notifyNewPendingOrders]);
 
   useEffect(() => {
-    loadOrders();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadOrders();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [loadOrders]);
+
+  useEffect(() => {
+    let active = true;
+    const loadMeta = async () => {
+      try {
+        const [meRes, catRes, itemRes] = await Promise.all([
+          fetch("/api/auth/me", { cache: "no-store" }),
+          fetch("/api/admin/categories", { cache: "no-store" }),
+          fetch("/api/admin/menu-items", { cache: "no-store" }),
+        ]);
+        if (!active) return;
+        if (meRes.ok) {
+          const meData = await meRes.json().catch(() => ({}));
+          setUserRole(meData.user?.role ?? null);
+        }
+        if (catRes.ok) {
+          const catData = await catRes.json().catch(() => ({}));
+          setCategories(catData.categories ?? []);
+        }
+        if (itemRes.ok) {
+          const itemData = await itemRes.json().catch(() => ({}));
+          setMenuItems(itemData.items ?? []);
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    };
+    void loadMeta();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(loadOrders, 5000);
@@ -89,6 +143,14 @@ export default function AdminOrdersPage() {
   }, [loadOrders]);
 
   const handleStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+    if (nextStatus === "completed") {
+      const target = orders.find((o) => o.id === orderId);
+      if (target) {
+        setBillModalState({ order: target, mode: "complete" });
+        return;
+      }
+    }
+
     setBusyOrderId(orderId);
     try {
       const res = await fetch(`/api/admin/orders/${orderId}`, {
@@ -273,14 +335,39 @@ export default function AdminOrdersPage() {
                     {order.items.map((item) => (
                       <div
                         key={item.id}
-                        className="rounded-xl bg-[#faf7f2] px-3 py-2.5"
+                        className={`rounded-xl px-3 py-2.5 ${
+                          item.isComped
+                            ? "border border-emerald-200 bg-emerald-50/50"
+                            : "bg-[#faf7f2]"
+                        }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-sm font-bold text-[#1f1a17]">
-                            {item.itemNameSnapshot} x{item.quantity}
-                          </span>
-                          <span className="text-sm font-bold text-[#1f1a17] tabular-nums">
-                            {formatBaht(item.lineTotal, order.currencySymbol)}
+                          <div className="min-w-0 flex-1">
+                            <span className="text-sm font-bold text-[#1f1a17]">
+                              {item.itemNameSnapshot} x{item.quantity}
+                            </span>
+                            {item.isComped && (
+                              <span className="ml-2 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                แถมฟรี ฿0
+                              </span>
+                            )}
+                          </div>
+                          <span className="shrink-0 text-sm font-bold text-[#1f1a17] tabular-nums">
+                            {item.isComped ? (
+                              <>
+                                <span className="mr-1.5 text-xs font-normal text-[#685d54] line-through">
+                                  {formatBaht(
+                                    item.unitPriceSnapshot * item.quantity,
+                                    order.currencySymbol,
+                                  )}
+                                </span>
+                                <span className="text-emerald-700">
+                                  {formatBaht(0, order.currencySymbol)}
+                                </span>
+                              </>
+                            ) : (
+                              formatBaht(item.lineTotal, order.currencySymbol)
+                            )}
                           </span>
                         </div>
                         {item.options.length > 0 && (
@@ -303,6 +390,11 @@ export default function AdminOrdersPage() {
                             คำขอพิเศษ: {item.specialInstructions}
                           </p>
                         )}
+                        {item.isComped && item.compReason && (
+                          <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                            เหตุผล: {item.compReason}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -311,6 +403,30 @@ export default function AdminOrdersPage() {
                     <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900">
                       หมายเหตุออเดอร์: {order.customerNote}
                     </p>
+                  )}
+
+                  {(order.discountAmount > 0 ||
+                    order.adjustmentNote ||
+                    order.adjustedByName) && (
+                    <div className="mt-2.5 rounded-lg border border-[#e8ded1] bg-[#faf7f2] px-3 py-2 text-xs text-[#685d54]">
+                      {order.discountAmount > 0 && (
+                        <p className="font-bold text-[#c84b31]">
+                          ส่วนลดท้ายบิล: -
+                          {formatBaht(
+                            order.discountAmount,
+                            order.currencySymbol,
+                          )}
+                        </p>
+                      )}
+                      {order.adjustmentNote && (
+                        <p>หมายเหตุแก้ไขบิล: {order.adjustmentNote}</p>
+                      )}
+                      {order.adjustedByName && (
+                        <p className="text-[11px]">
+                          ปรับแก้โดย: {order.adjustedByName}
+                        </p>
+                      )}
+                    </div>
                   )}
 
                   {order.lineNotifyStatus === "failed" && (
@@ -355,26 +471,80 @@ export default function AdminOrdersPage() {
                     ))}
                   </div>
 
-                  <select
-                    aria-label="เปลี่ยนสถานะออเดอร์"
-                    value={order.status}
-                    disabled={isBusy}
-                    onChange={(e) =>
-                      handleStatusChange(order.id, e.target.value as OrderStatus)
-                    }
-                    className="h-9 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-2.5 text-xs font-semibold"
-                  >
-                    {ORDER_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {ORDER_STATUS_META[st].labelTh}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {order.status !== "cancelled" && (
+                      <button
+                        type="button"
+                        onClick={() => setPrintOrder(order)}
+                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#e8ded1] bg-white px-2.5 text-xs font-bold text-[#1f1a17] hover:bg-[#f3ece1]"
+                      >
+                        <Printer className="h-3.5 w-3.5 text-[#c84b31]" />
+                        ปริ้นบิล
+                      </button>
+                    )}
+
+                    {order.status === "completed" &&
+                      (userRole === "owner" || userRole === "manager") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBillModalState({ order, mode: "edit" })
+                          }
+                          className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-2.5 text-xs font-bold text-[#1f1a17] hover:bg-[#f3ece1]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5 text-[#2e6f40]" />
+                          แก้ไขบิล
+                        </button>
+                      )}
+
+                    <select
+                      aria-label="เปลี่ยนสถานะออเดอร์"
+                      value={order.status}
+                      disabled={isBusy}
+                      onChange={(e) =>
+                        handleStatusChange(
+                          order.id,
+                          e.target.value as OrderStatus,
+                        )
+                      }
+                      className="h-9 rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-2.5 text-xs font-semibold"
+                    >
+                      {ORDER_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {ORDER_STATUS_META[st].labelTh}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </article>
             );
           })}
         </div>
+      )}
+
+      {billModalState && (
+        <OrderBillModal
+          order={billModalState.order}
+          mode={billModalState.mode}
+          categories={categories}
+          menuItems={menuItems}
+          onClose={() => setBillModalState(null)}
+          onSaved={(updatedOrder, openPrintAfter) => {
+            setBillModalState(null);
+            void loadOrders();
+            if (openPrintAfter) {
+              setPrintOrder(updatedOrder);
+            }
+          }}
+        />
+      )}
+
+      {printOrder && (
+        <ReceiptPrintModal
+          order={printOrder}
+          onClose={() => setPrintOrder(null)}
+        />
       )}
     </div>
   );

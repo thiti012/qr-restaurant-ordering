@@ -58,6 +58,8 @@ describe("Phase 6: LINE Notification Recovery, Crypto, and Thai TTS", () => {
           unitPriceSnapshot: 60,
           quantity: 2,
           lineTotal: 120,
+          isComped: false,
+          compReason: null,
           specialInstructions: null,
           options: [],
         },

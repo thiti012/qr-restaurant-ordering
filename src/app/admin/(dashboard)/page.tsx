@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   Banknote,
+  BarChart3,
   ChefHat,
   ClipboardList,
   Clock,
@@ -15,6 +16,7 @@ import { ORDER_STATUS_META } from "@/lib/order-status";
 import type { OrderDTO } from "@/lib/order-types";
 import { formatBaht } from "@/lib/pricing";
 import { formatThaiTimeOnly } from "@/lib/time";
+import type { UserRole } from "../../../../db/schema";
 
 interface DashboardStats {
   todayDate: string;
@@ -29,26 +31,41 @@ interface DashboardStats {
 export default function AdminOverviewPage() {
   const [orders, setOrders] = useState<OrderDTO[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [userRole, setUserRole] = useState<UserRole | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/orders?date=today&limit=15", {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      setOrders(data.orders ?? []);
-      setStats(data.stats ?? null);
+      const [ordersRes, meRes] = await Promise.all([
+        fetch("/api/admin/orders?date=today&limit=15", {
+          cache: "no-store",
+        }),
+        fetch("/api/auth/me", { cache: "no-store" }),
+      ]);
+      if (ordersRes.ok) {
+        const data = await ordersRes.json();
+        setOrders(data.orders ?? []);
+        setStats(data.stats ?? null);
+      }
+      if (meRes.ok) {
+        const me = await meRes.json().catch(() => ({}));
+        setUserRole(me.user?.role ?? null);
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadData();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) void loadData();
+    });
     const timer = setInterval(loadData, 8000);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [loadData]);
 
   return (
@@ -64,6 +81,15 @@ export default function AdminOverviewPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {(userRole === "owner" || userRole === "manager") && (
+            <Link
+              href="/admin/analytics"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#2e6f40]/30 bg-white px-4 py-2.5 text-xs font-bold text-[#2e6f40] hover:bg-[#eef7f0]"
+            >
+              <BarChart3 className="h-4 w-4" />
+              แดชบอร์ดยอดขาย
+            </Link>
+          )}
           <Link
             href="/admin/orders"
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#c84b31] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#ad3c24]"

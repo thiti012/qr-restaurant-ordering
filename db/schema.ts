@@ -254,10 +254,19 @@ export const orders = pgTable(
       precision: 10,
       scale: 2,
     }).notNull(),
+    discountAmount: numeric("discount_amount", {
+      precision: 10,
+      scale: 2,
+    })
+      .notNull()
+      .default("0.00"),
     totalAmount: numeric("total_amount", {
       precision: 10,
       scale: 2,
     }).notNull(),
+    adjustmentNote: text("adjustment_note"),
+    adjustedByName: text("adjusted_by_name"),
+    adjustedAt: timestamp("adjusted_at", { withTimezone: true }),
     lineNotifyStatus: text("line_notify_status")
       .$type<LineNotifyStatus>()
       .notNull()
@@ -330,6 +339,8 @@ export const orderItems = pgTable(
     }).notNull(),
     quantity: integer("quantity").notNull(),
     lineTotal: numeric("line_total", { precision: 10, scale: 2 }).notNull(),
+    isComped: boolean("is_comped").notNull().default(false),
+    compReason: text("comp_reason"),
     specialInstructions: text("special_instructions"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

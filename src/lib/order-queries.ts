@@ -31,6 +31,9 @@ export interface PreloadedRestaurantMeta {
   id: string;
   name: string;
   nameEn?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  addressEn?: string | null;
   slug: string;
   currencySymbol?: string;
 }
@@ -61,6 +64,8 @@ type RawOrderItemJson = {
   unitPriceSnapshot: number | string;
   quantity: number;
   lineTotal: number | string;
+  isComped?: boolean | null;
+  compReason?: string | null;
   specialInstructions: string | null;
   options: RawOrderItemOptionJson[] | null;
 };
@@ -69,6 +74,9 @@ type RawRestaurantMetaJson = {
   id: string;
   name: string;
   nameEn?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  addressEn?: string | null;
   slug: string;
   currencySymbol: string;
 };
@@ -84,7 +92,11 @@ type OrderCteRow = {
   customer_note: string | null;
   status: OrderStatus;
   subtotal_amount: number | string;
+  discount_amount: number | string | null;
   total_amount: number | string;
+  adjustment_note: string | null;
+  adjusted_by_name: string | null;
+  adjusted_at: Date | string | null;
   line_notify_status: LineNotifyStatus;
   line_notify_error: string | null;
   line_notify_attempts: number;
@@ -93,6 +105,9 @@ type OrderCteRow = {
   updated_at: Date | string;
   restaurant_name: string | null;
   restaurant_name_en: string | null;
+  restaurant_phone: string | null;
+  restaurant_address: string | null;
+  restaurant_address_en: string | null;
   restaurant_slug: string | null;
   currency_symbol: string | null;
   items: RawOrderItemJson[] | string | null;
@@ -136,6 +151,8 @@ function mapRawItems(
     unitPriceSnapshot: toNumber(item.unitPriceSnapshot),
     quantity: item.quantity,
     lineTotal: toNumber(item.lineTotal),
+    isComped: Boolean(item.isComped),
+    compReason: item.compReason ?? null,
     specialInstructions: item.specialInstructions,
     options: (item.options ?? []).map(
       (opt): OrderItemOptionDTO => ({
@@ -159,6 +176,9 @@ function mapCteRowToOrderDTO(row: OrderCteRow): OrderDTO {
     restaurantId: row.restaurant_id,
     restaurantName: row.restaurant_name ?? undefined,
     restaurantNameEn: row.restaurant_name_en ?? null,
+    restaurantPhone: row.restaurant_phone ?? null,
+    restaurantAddress: row.restaurant_address ?? null,
+    restaurantAddressEn: row.restaurant_address_en ?? null,
     restaurantSlug: row.restaurant_slug ?? undefined,
     currencySymbol: row.currency_symbol ?? "฿",
     orderNumber: row.order_number,
@@ -169,7 +189,14 @@ function mapCteRowToOrderDTO(row: OrderCteRow): OrderDTO {
     customerNote: row.customer_note,
     status: row.status,
     subtotalAmount: toNumber(row.subtotal_amount),
+    discountAmount:
+      row.discount_amount !== null && row.discount_amount !== undefined
+        ? toNumber(row.discount_amount) || 0
+        : 0,
     totalAmount: toNumber(row.total_amount),
+    adjustmentNote: row.adjustment_note ?? null,
+    adjustedByName: row.adjusted_by_name ?? null,
+    adjustedAt: row.adjusted_at ? toIsoTimestamp(row.adjusted_at) : null,
     lineNotifyStatus: row.line_notify_status,
     lineNotifyError: row.line_notify_error,
     lineNotifyAttempts: row.line_notify_attempts,
@@ -209,6 +236,9 @@ export async function hydrateOrders(
       id: preloadedRest.id,
       name: preloadedRest.name,
       nameEn: preloadedRest.nameEn ?? null,
+      phone: preloadedRest.phone ?? null,
+      address: preloadedRest.address ?? null,
+      addressEn: preloadedRest.addressEn ?? null,
       slug: preloadedRest.slug,
       currencySymbol: preloadedRest.currencySymbol ?? "฿",
     });
@@ -250,6 +280,8 @@ export async function hydrateOrders(
               'unitPriceSnapshot', oi.unit_price_snapshot::text,
               'quantity', oi.quantity,
               'lineTotal', oi.line_total::text,
+              'isComped', COALESCE((to_jsonb(oi)->>'is_comped')::boolean, false),
+              'compReason', to_jsonb(oi)->>'comp_reason',
               'specialInstructions', oi.special_instructions,
               'options', COALESCE(io.options, '[]'::jsonb)
             )
@@ -320,6 +352,8 @@ export async function hydrateOrders(
               'unitPriceSnapshot', oi.unit_price_snapshot::text,
               'quantity', oi.quantity,
               'lineTotal', oi.line_total::text,
+              'isComped', COALESCE((to_jsonb(oi)->>'is_comped')::boolean, false),
+              'compReason', to_jsonb(oi)->>'comp_reason',
               'specialInstructions', oi.special_instructions,
               'options', COALESCE(io.options, '[]'::jsonb)
             )
@@ -335,6 +369,9 @@ export async function hydrateOrders(
           r.id,
           r.name,
           to_jsonb(r)->>'name_en' AS name_en,
+          r.phone,
+          r.address,
+          to_jsonb(r)->>'address_en' AS address_en,
           r.slug,
           COALESCE(rs.currency_symbol, '฿') AS currency_symbol
         FROM restaurants r
@@ -357,6 +394,9 @@ export async function hydrateOrders(
                 'id', r.id,
                 'name', r.name,
                 'nameEn', r.name_en,
+                'phone', r.phone,
+                'address', r.address,
+                'addressEn', r.address_en,
                 'slug', r.slug,
                 'currencySymbol', r.currency_symbol
               )
@@ -388,6 +428,9 @@ export async function hydrateOrders(
       restaurantId: o.restaurantId,
       restaurantName: rest?.name,
       restaurantNameEn: rest?.nameEn ?? null,
+      restaurantPhone: rest?.phone ?? null,
+      restaurantAddress: rest?.address ?? null,
+      restaurantAddressEn: rest?.addressEn ?? null,
       restaurantSlug: rest?.slug,
       currencySymbol: rest?.currencySymbol ?? "฿",
       orderNumber: o.orderNumber,
@@ -398,7 +441,11 @@ export async function hydrateOrders(
       customerNote: o.customerNote,
       status: o.status,
       subtotalAmount: Number.parseFloat(o.subtotalAmount),
+      discountAmount: Number.parseFloat(o.discountAmount ?? "0") || 0,
       totalAmount: Number.parseFloat(o.totalAmount),
+      adjustmentNote: o.adjustmentNote ?? null,
+      adjustedByName: o.adjustedByName ?? null,
+      adjustedAt: o.adjustedAt ? o.adjustedAt.toISOString() : null,
       lineNotifyStatus: o.lineNotifyStatus,
       lineNotifyError: o.lineNotifyError,
       lineNotifyAttempts: o.lineNotifyAttempts,
@@ -428,7 +475,11 @@ export async function getOrderDetailById(
         o.customer_note,
         o.status,
         o.subtotal_amount::text AS subtotal_amount,
+        COALESCE(to_jsonb(o)->>'discount_amount', '0') AS discount_amount,
         o.total_amount::text AS total_amount,
+        to_jsonb(o)->>'adjustment_note' AS adjustment_note,
+        to_jsonb(o)->>'adjusted_by_name' AS adjusted_by_name,
+        to_jsonb(o)->>'adjusted_at' AS adjusted_at,
         o.line_notify_status,
         o.line_notify_error,
         o.line_notify_attempts,
@@ -437,6 +488,9 @@ export async function getOrderDetailById(
         o.updated_at,
         r.name AS restaurant_name,
         to_jsonb(r)->>'name_en' AS restaurant_name_en,
+        r.phone AS restaurant_phone,
+        r.address AS restaurant_address,
+        to_jsonb(r)->>'address_en' AS restaurant_address_en,
         r.slug AS restaurant_slug,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol
       FROM orders o
@@ -483,6 +537,8 @@ export async function getOrderDetailById(
             'unitPriceSnapshot', oi.unit_price_snapshot::text,
             'quantity', oi.quantity,
             'lineTotal', oi.line_total::text,
+            'isComped', COALESCE((to_jsonb(oi)->>'is_comped')::boolean, false),
+            'compReason', to_jsonb(oi)->>'comp_reason',
             'specialInstructions', oi.special_instructions,
             'options', COALESCE(io.options, '[]'::jsonb)
           )
@@ -530,7 +586,11 @@ export async function getPublicOrderById(
         o.customer_note,
         o.status,
         o.subtotal_amount::text AS subtotal_amount,
+        COALESCE(to_jsonb(o)->>'discount_amount', '0') AS discount_amount,
         o.total_amount::text AS total_amount,
+        to_jsonb(o)->>'adjustment_note' AS adjustment_note,
+        to_jsonb(o)->>'adjusted_by_name' AS adjusted_by_name,
+        to_jsonb(o)->>'adjusted_at' AS adjusted_at,
         o.line_notify_status,
         o.line_notify_error,
         o.line_notify_attempts,
@@ -539,6 +599,9 @@ export async function getPublicOrderById(
         o.updated_at,
         r.name AS restaurant_name,
         to_jsonb(r)->>'name_en' AS restaurant_name_en,
+        r.phone AS restaurant_phone,
+        r.address AS restaurant_address,
+        to_jsonb(r)->>'address_en' AS restaurant_address_en,
         r.slug AS restaurant_slug,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol
       FROM orders o
@@ -587,6 +650,8 @@ export async function getPublicOrderById(
             'unitPriceSnapshot', oi.unit_price_snapshot::text,
             'quantity', oi.quantity,
             'lineTotal', oi.line_total::text,
+            'isComped', COALESCE((to_jsonb(oi)->>'is_comped')::boolean, false),
+            'compReason', to_jsonb(oi)->>'comp_reason',
             'specialInstructions', oi.special_instructions,
             'options', COALESCE(io.options, '[]'::jsonb)
           )
@@ -644,7 +709,11 @@ export async function getPublicOrdersBatch(
         o.customer_note,
         o.status,
         o.subtotal_amount::text AS subtotal_amount,
+        COALESCE(to_jsonb(o)->>'discount_amount', '0') AS discount_amount,
         o.total_amount::text AS total_amount,
+        to_jsonb(o)->>'adjustment_note' AS adjustment_note,
+        to_jsonb(o)->>'adjusted_by_name' AS adjusted_by_name,
+        to_jsonb(o)->>'adjusted_at' AS adjusted_at,
         o.line_notify_status,
         o.line_notify_error,
         o.line_notify_attempts,
@@ -653,6 +722,9 @@ export async function getPublicOrdersBatch(
         o.updated_at,
         r.name AS restaurant_name,
         to_jsonb(r)->>'name_en' AS restaurant_name_en,
+        r.phone AS restaurant_phone,
+        r.address AS restaurant_address,
+        to_jsonb(r)->>'address_en' AS restaurant_address_en,
         r.slug AS restaurant_slug,
         COALESCE(rs.currency_symbol, '฿') AS currency_symbol
       FROM orders o
@@ -700,6 +772,8 @@ export async function getPublicOrdersBatch(
             'unitPriceSnapshot', oi.unit_price_snapshot::text,
             'quantity', oi.quantity,
             'lineTotal', oi.line_total::text,
+            'isComped', COALESCE((to_jsonb(oi)->>'is_comped')::boolean, false),
+            'compReason', to_jsonb(oi)->>'comp_reason',
             'specialInstructions', oi.special_instructions,
             'options', COALESCE(io.options, '[]'::jsonb)
           )

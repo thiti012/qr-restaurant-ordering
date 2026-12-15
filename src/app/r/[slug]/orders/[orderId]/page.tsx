@@ -334,6 +334,11 @@ function OrderConfirmationContent() {
                             <span className="text-[#c84b31]">
                               x{item.quantity}
                             </span>
+                            {item.isComped && (
+                              <span className="ml-2 inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                {t.compedFreeLabel}
+                              </span>
+                            )}
                           </p>
                           {item.options.length > 0 && (
                             <ul className="mt-1 space-y-0.5 text-xs text-[#685d54]">
@@ -372,7 +377,21 @@ function OrderConfirmationContent() {
                           )}
                         </div>
                         <span className="shrink-0 text-sm font-bold text-[#1f1a17] tabular-nums">
-                          {formatBaht(item.lineTotal, order.currencySymbol)}
+                          {item.isComped ? (
+                            <>
+                              <span className="mr-1.5 text-xs font-normal text-[#685d54] line-through">
+                                {formatBaht(
+                                  item.unitPriceSnapshot * item.quantity,
+                                  order.currencySymbol,
+                                )}
+                              </span>
+                              <span className="text-emerald-700">
+                                {formatBaht(0, order.currencySymbol)}
+                              </span>
+                            </>
+                          ) : (
+                            formatBaht(item.lineTotal, order.currencySymbol)
+                          )}
                         </span>
                       </div>
                     </div>
@@ -392,6 +411,23 @@ function OrderConfirmationContent() {
                       {t.customerNotePrefix}: {order.customerNote}
                     </p>
                   )}
+                </div>
+              )}
+
+              {order.discountAmount > 0 && (
+                <div className="mt-3 space-y-1 border-t border-[#e8ded1] pt-3 text-xs">
+                  <div className="flex justify-between text-[#685d54]">
+                    <span>{t.subtotalLabel}</span>
+                    <span className="tabular-nums">
+                      {formatBaht(order.subtotalAmount, order.currencySymbol)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-semibold text-[#c84b31]">
+                    <span>{t.discountLabel}</span>
+                    <span className="tabular-nums">
+                      -{formatBaht(order.discountAmount, order.currencySymbol)}
+                    </span>
+                  </div>
                 </div>
               )}
 

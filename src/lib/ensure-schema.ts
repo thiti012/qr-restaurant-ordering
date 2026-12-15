@@ -9,18 +9,34 @@ export function resetEnsureSchemaCache(): void {
 }
 
 const CHECK_COLUMNS_SQL = `
-  SELECT COUNT(*)::int AS cnt
+  SELECT
+    COUNT(*) FILTER (
+      WHERE (table_name = 'restaurants' AND column_name IN ('name_en', 'description_en', 'address_en')) OR
+            (table_name = 'categories' AND column_name IN ('name_en', 'description_en')) OR
+            (table_name = 'menu_items' AND column_name IN ('name_en', 'description_en')) OR
+            (table_name = 'menu_options' AND column_name = 'name_en') OR
+            (table_name = 'menu_option_values' AND column_name = 'name_en') OR
+            (table_name = 'order_items' AND column_name = 'item_name_en_snapshot') OR
+            (table_name = 'order_item_options' AND column_name IN ('option_name_en_snapshot', 'value_name_en_snapshot'))
+    )::int AS en_cnt,
+    COUNT(*) FILTER (
+      WHERE (table_name = 'orders' AND column_name IN ('discount_amount', 'adjustment_note', 'adjusted_by_name', 'adjusted_at')) OR
+            (table_name = 'order_items' AND column_name IN ('is_comped', 'comp_reason'))
+    )::int AS adj_cnt
   FROM information_schema.columns
   WHERE table_schema = 'public'
-    AND (
-      (table_name = 'restaurants' AND column_name IN ('name_en', 'description_en', 'address_en')) OR
-      (table_name = 'categories' AND column_name IN ('name_en', 'description_en')) OR
-      (table_name = 'menu_items' AND column_name IN ('name_en', 'description_en')) OR
-      (table_name = 'menu_options' AND column_name = 'name_en') OR
-      (table_name = 'menu_option_values' AND column_name = 'name_en') OR
-      (table_name = 'order_items' AND column_name = 'item_name_en_snapshot') OR
-      (table_name = 'order_item_options' AND column_name IN ('option_name_en_snapshot', 'value_name_en_snapshot'))
-    )
+`;
+
+const ENSURE_ORDER_ADJUSTMENTS_DDL_SQL = `
+ALTER TABLE orders
+  ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+  ADD COLUMN IF NOT EXISTS adjustment_note TEXT,
+  ADD COLUMN IF NOT EXISTS adjusted_by_name TEXT,
+  ADD COLUMN IF NOT EXISTS adjusted_at TIMESTAMPTZ;
+
+ALTER TABLE order_items
+  ADD COLUMN IF NOT EXISTS is_comped BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS comp_reason TEXT;
 `;
 
 const ENSURE_ENGLISH_DDL_AND_BACKFILL_SQL = `
@@ -206,8 +222,12 @@ WHERE name IN (
 `;
 
 async function runEnsure(): Promise<boolean> {
-  const check = await pool.query<{ cnt: number }>(CHECK_COLUMNS_SQL);
-  if ((check.rows[0]?.cnt ?? 0) >= 12) {
+  const check = await pool.query<{ en_cnt: number; adj_cnt: number }>(
+    CHECK_COLUMNS_SQL,
+  );
+  const enReady = (check.rows[0]?.en_cnt ?? 0) >= 12;
+  const adjReady = (check.rows[0]?.adj_cnt ?? 0) >= 6;
+  if (enReady && adjReady) {
     return true;
   }
 
@@ -217,15 +237,28 @@ async function runEnsure(): Promise<boolean> {
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtext('qr_restaurant_ensure_0002_en_schema'))",
     );
-    await client.query(ENSURE_ENGLISH_DDL_AND_BACKFILL_SQL);
 
     const migTbl = await client.query<{ tbl: string | null }>(
       "SELECT to_regclass('public._schema_migrations')::text AS tbl",
     );
-    if (migTbl.rows[0]?.tbl) {
-      await client.query(
-        "INSERT INTO _schema_migrations (filename) VALUES ('0002_english_translations.sql') ON CONFLICT (filename) DO NOTHING",
-      );
+    const hasMigTable = Boolean(migTbl.rows[0]?.tbl);
+
+    if (!enReady) {
+      await client.query(ENSURE_ENGLISH_DDL_AND_BACKFILL_SQL);
+      if (hasMigTable) {
+        await client.query(
+          "INSERT INTO _schema_migrations (filename) VALUES ('0002_english_translations.sql') ON CONFLICT (filename) DO NOTHING",
+        );
+      }
+    }
+
+    if (!adjReady) {
+      await client.query(ENSURE_ORDER_ADJUSTMENTS_DDL_SQL);
+      if (hasMigTable) {
+        await client.query(
+          "INSERT INTO _schema_migrations (filename) VALUES ('0003_order_adjustments.sql') ON CONFLICT (filename) DO NOTHING",
+        );
+      }
     }
 
     await client.query("COMMIT");

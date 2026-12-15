@@ -55,4 +55,22 @@ body {
   body {
     background: #ffffff !important;
   }
+  body.printing-receipt > *:not(#receipt-print-portal) {
+    display: none !important;
+  }
+  body.printing-receipt #receipt-print-portal {
+    display: block !important;
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 3mm 2mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+  }
+}
+
+@page {
+  margin: 4mm;
 }

@@ -26,6 +26,8 @@ export interface OrderItemDTO {
   unitPriceSnapshot: number;
   quantity: number;
   lineTotal: number;
+  isComped: boolean;
+  compReason: string | null;
   specialInstructions: string | null;
   options: OrderItemOptionDTO[];
 }
@@ -35,6 +37,9 @@ export interface OrderDTO {
   restaurantId: string;
   restaurantName?: string;
   restaurantNameEn?: string | null;
+  restaurantPhone?: string | null;
+  restaurantAddress?: string | null;
+  restaurantAddressEn?: string | null;
   restaurantSlug?: string;
   currencySymbol?: string;
   orderNumber: string;
@@ -45,7 +50,11 @@ export interface OrderDTO {
   customerNote: string | null;
   status: OrderStatus;
   subtotalAmount: number;
+  discountAmount: number;
   totalAmount: number;
+  adjustmentNote: string | null;
+  adjustedByName: string | null;
+  adjustedAt: string | null;
   lineNotifyStatus: LineNotifyStatus;
   lineNotifyError: string | null;
   lineNotifyAttempts: number;

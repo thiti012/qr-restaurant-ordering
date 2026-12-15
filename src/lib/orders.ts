@@ -512,7 +512,13 @@ export async function createCustomerOrder(
       customerNote: insertedOrder.customerNote,
       status: insertedOrder.status,
       subtotalAmount: Number.parseFloat(insertedOrder.subtotalAmount),
+      discountAmount: Number.parseFloat(insertedOrder.discountAmount ?? "0"),
       totalAmount: Number.parseFloat(insertedOrder.totalAmount),
+      adjustmentNote: insertedOrder.adjustmentNote ?? null,
+      adjustedByName: insertedOrder.adjustedByName ?? null,
+      adjustedAt: insertedOrder.adjustedAt
+        ? insertedOrder.adjustedAt.toISOString()
+        : null,
       lineNotifyStatus: insertedOrder.lineNotifyStatus,
       lineNotifyError: insertedOrder.lineNotifyError,
       lineNotifyAttempts: insertedOrder.lineNotifyAttempts,
@@ -531,6 +537,8 @@ export async function createCustomerOrder(
         unitPriceSnapshot: Number.parseFloat(item.unitPriceSnapshot),
         quantity: item.quantity,
         lineTotal: Number.parseFloat(item.lineTotal),
+        isComped: false,
+        compReason: null,
         specialInstructions: item.specialInstructions,
         options: item.options.map((opt) => ({
           id: opt.id,

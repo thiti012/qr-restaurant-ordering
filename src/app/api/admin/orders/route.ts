@@ -2,6 +2,7 @@ import { and, desc, eq, gt, ilike, or, sql, type SQL } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { db, ORDER_STATUSES, orders, type OrderStatus } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { ensureEnglishTranslationSchema } from "@/lib/ensure-schema";
 import { hydrateOrders } from "@/lib/order-queries";
 import { getBangkokDateString } from "@/lib/time";
 
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
+
+  await ensureEnglishTranslationSchema();
 
   const restaurantId = auth.admin.restaurant.id;
   const searchParams = request.nextUrl.searchParams;

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   ClipboardList,
   ExternalLink,
   LayoutDashboard,
@@ -20,6 +21,12 @@ const NAV_ITEMS: Array<{
   roles?: UserRole[];
 }> = [
   { href: "/admin", label: "ภาพรวม", icon: LayoutDashboard },
+  {
+    href: "/admin/analytics",
+    label: "แดชบอร์ดยอดขาย",
+    icon: BarChart3,
+    roles: ["owner", "manager"],
+  },
   { href: "/admin/orders", label: "จัดการออเดอร์", icon: ClipboardList },
   {
     href: "/admin/menu",

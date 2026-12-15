@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { OptionType, SelectionType } from "../../../db/schema";
 
 export interface EditableOptionValue {
@@ -24,6 +24,12 @@ export interface EditableOptionGroup {
   values: EditableOptionValue[];
 }
 
+function normalizeGroupOrders(
+  list: EditableOptionGroup[],
+): EditableOptionGroup[] {
+  return list.map((grp, idx) => ({ ...grp, sortOrder: idx + 1 }));
+}
+
 export function OptionGroupEditor({
   options,
   onChange,
@@ -31,141 +37,184 @@ export function OptionGroupEditor({
   options: EditableOptionGroup[];
   onChange: (next: EditableOptionGroup[]) => void;
 }) {
-  const addPreset = (preset: "protein" | "spice" | "addon") => {
+  const addPreset = (preset: "size" | "protein" | "spice" | "addon") => {
+    if (preset === "size") {
+      onChange(
+        normalizeGroupOrders([
+          {
+            name: "ขนาดอาหาร",
+            nameEn: "Size",
+            optionType: "size",
+            selectionType: "single",
+            isRequired: true,
+            minSelect: 1,
+            maxSelect: 1,
+            sortOrder: 1,
+            values: [
+              {
+                name: "ธรรมดา",
+                nameEn: "Regular",
+                priceDelta: 0,
+                isDefault: true,
+                isAvailable: true,
+                sortOrder: 1,
+              },
+              {
+                name: "พิเศษ",
+                nameEn: "Special",
+                priceDelta: 10,
+                isDefault: false,
+                isAvailable: true,
+                sortOrder: 2,
+              },
+            ],
+          },
+          ...options,
+        ]),
+      );
+      return;
+    }
+
     const sortOrder = options.length + 1;
     if (preset === "protein") {
-      onChange([
-        ...options,
-        {
-          name: "เลือกเนื้อสัตว์",
-          nameEn: "Choose Protein",
-          optionType: "protein",
-          selectionType: "single",
-          isRequired: true,
-          minSelect: 1,
-          maxSelect: 1,
-          sortOrder,
-          values: [
-            {
-              name: "หมูสับ",
-              nameEn: "Minced Pork",
-              priceDelta: 0,
-              isDefault: true,
-              isAvailable: true,
-              sortOrder: 1,
-            },
-            {
-              name: "ไก่",
-              nameEn: "Chicken",
-              priceDelta: 0,
-              isDefault: false,
-              isAvailable: true,
-              sortOrder: 2,
-            },
-            {
-              name: "เนื้อตุ๋น",
-              nameEn: "Braised Beef",
-              priceDelta: 25,
-              isDefault: false,
-              isAvailable: true,
-              sortOrder: 3,
-            },
-          ],
-        },
-      ]);
+      onChange(
+        normalizeGroupOrders([
+          ...options,
+          {
+            name: "เลือกเนื้อสัตว์",
+            nameEn: "Choose Protein",
+            optionType: "protein",
+            selectionType: "single",
+            isRequired: true,
+            minSelect: 1,
+            maxSelect: 1,
+            sortOrder,
+            values: [
+              {
+                name: "หมูสับ",
+                nameEn: "Minced Pork",
+                priceDelta: 0,
+                isDefault: true,
+                isAvailable: true,
+                sortOrder: 1,
+              },
+              {
+                name: "ไก่",
+                nameEn: "Chicken",
+                priceDelta: 0,
+                isDefault: false,
+                isAvailable: true,
+                sortOrder: 2,
+              },
+              {
+                name: "เนื้อตุ๋น",
+                nameEn: "Braised Beef",
+                priceDelta: 25,
+                isDefault: false,
+                isAvailable: true,
+                sortOrder: 3,
+              },
+            ],
+          },
+        ]),
+      );
       return;
     }
 
     if (preset === "spice") {
-      onChange([
+      onChange(
+        normalizeGroupOrders([
+          ...options,
+          {
+            name: "ระดับความเผ็ด",
+            nameEn: "Spice Level",
+            optionType: "spice",
+            selectionType: "single",
+            isRequired: true,
+            minSelect: 1,
+            maxSelect: 1,
+            sortOrder,
+            values: [
+              {
+                name: "ไม่เผ็ด",
+                nameEn: "Not Spicy",
+                priceDelta: 0,
+                isDefault: false,
+                isAvailable: true,
+                sortOrder: 1,
+              },
+              {
+                name: "เผ็ดน้อย",
+                nameEn: "Mild",
+                priceDelta: 0,
+                isDefault: false,
+                isAvailable: true,
+                sortOrder: 2,
+              },
+              {
+                name: "เผ็ดกลาง",
+                nameEn: "Medium Spicy",
+                priceDelta: 0,
+                isDefault: true,
+                isAvailable: true,
+                sortOrder: 3,
+              },
+              {
+                name: "เผ็ดมาก",
+                nameEn: "Very Spicy",
+                priceDelta: 0,
+                isDefault: false,
+                isAvailable: true,
+                sortOrder: 4,
+              },
+            ],
+          },
+        ]),
+      );
+      return;
+    }
+
+    onChange(
+      normalizeGroupOrders([
         ...options,
         {
-          name: "ระดับความเผ็ด",
-          nameEn: "Spice Level",
-          optionType: "spice",
-          selectionType: "single",
-          isRequired: true,
-          minSelect: 1,
-          maxSelect: 1,
+          name: "เครื่องเคียง / เพิ่มเติม",
+          nameEn: "Side Dishes / Add-ons",
+          optionType: "addon",
+          selectionType: "multiple",
+          isRequired: false,
+          minSelect: 0,
+          maxSelect: 5,
           sortOrder,
           values: [
             {
-              name: "ไม่เผ็ด",
-              nameEn: "Not Spicy",
-              priceDelta: 0,
+              name: "เพิ่มเส้นขนมจีน",
+              nameEn: "Extra Rice Noodles",
+              priceDelta: 15,
               isDefault: false,
               isAvailable: true,
               sortOrder: 1,
             },
             {
-              name: "เผ็ดน้อย",
-              nameEn: "Mild",
-              priceDelta: 0,
+              name: "ไข่ต้มยางมะตูม",
+              nameEn: "Soft-Boiled Egg",
+              priceDelta: 15,
               isDefault: false,
               isAvailable: true,
               sortOrder: 2,
             },
             {
-              name: "เผ็ดกลาง",
-              nameEn: "Medium Spicy",
-              priceDelta: 0,
-              isDefault: true,
+              name: "แคบหมูกรอบ",
+              nameEn: "Crispy Pork Rinds",
+              priceDelta: 20,
+              isDefault: false,
               isAvailable: true,
               sortOrder: 3,
             },
-            {
-              name: "เผ็ดมาก",
-              nameEn: "Very Spicy",
-              priceDelta: 0,
-              isDefault: false,
-              isAvailable: true,
-              sortOrder: 4,
-            },
           ],
         },
-      ]);
-      return;
-    }
-
-    onChange([
-      ...options,
-      {
-        name: "เครื่องเคียง / เพิ่มเติม",
-        nameEn: "Side Dishes / Add-ons",
-        optionType: "addon",
-        selectionType: "multiple",
-        isRequired: false,
-        minSelect: 0,
-        maxSelect: 5,
-        sortOrder,
-        values: [
-          {
-            name: "เพิ่มเส้นขนมจีน",
-            nameEn: "Extra Rice Noodles",
-            priceDelta: 15,
-            isDefault: false,
-            isAvailable: true,
-            sortOrder: 1,
-          },
-          {
-            name: "ไข่ต้มยางมะตูม",
-            nameEn: "Soft-Boiled Egg",
-            priceDelta: 15,
-            isDefault: false,
-            isAvailable: true,
-            sortOrder: 2,
-          },
-          {
-            name: "แคบหมูกรอบ",
-            nameEn: "Crispy Pork Rinds",
-            priceDelta: 20,
-            isDefault: false,
-            isAvailable: true,
-            sortOrder: 3,
-          },
-        ],
-      },
-    ]);
+      ]),
+    );
   };
 
   const updateGroup = (
@@ -185,8 +234,17 @@ export function OptionGroupEditor({
     );
   };
 
+  const moveGroup = (idx: number, direction: -1 | 1) => {
+    const target = idx + direction;
+    if (target < 0 || target >= options.length) return;
+    const next = [...options];
+    const [moved] = next.splice(idx, 1);
+    next.splice(target, 0, moved);
+    onChange(normalizeGroupOrders(next));
+  };
+
   const removeGroup = (idx: number) => {
-    onChange(options.filter((_, i) => i !== idx));
+    onChange(normalizeGroupOrders(options.filter((_, i) => i !== idx)));
   };
 
   const addValue = (groupIdx: number) => {
@@ -235,9 +293,16 @@ export function OptionGroupEditor({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="text-xs font-bold text-[#1f1a17]">
-          ตัวเลือกปรับแต่งอาหาร (เนื้อสัตว์ / ความเผ็ด / เพิ่มเติม)
+          ตัวเลือกปรับแต่งอาหาร (ขนาด / เนื้อสัตว์ / ความเผ็ด / เพิ่มเติม)
         </label>
         <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => addPreset("size")}
+            className="rounded-lg border border-[#c84b31]/35 bg-[#c84b31]/5 px-2.5 py-1 text-[11px] font-bold text-[#c84b31] hover:bg-[#c84b31]/10"
+          >
+            + กลุ่มขนาด (ธรรมดา/พิเศษ)
+          </button>
           <button
             type="button"
             onClick={() => addPreset("protein")}
@@ -299,6 +364,7 @@ export function OptionGroupEditor({
                   }
                   className="h-9 rounded-lg border border-[#e8ded1] bg-white px-2 text-xs"
                 >
+                  <option value="size">ขนาดอาหาร</option>
                   <option value="protein">เนื้อสัตว์</option>
                   <option value="spice">ความเผ็ด</option>
                   <option value="addon">เพิ่มเครื่อง/ท็อปปิ้ง</option>
@@ -347,14 +413,34 @@ export function OptionGroupEditor({
                   </label>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => removeGroup(gIdx)}
-                  className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
-                  aria-label="ลบกลุ่มตัวเลือก"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={gIdx === 0}
+                    onClick={() => moveGroup(gIdx, -1)}
+                    className="rounded-lg border border-[#e8ded1] bg-white p-1.5 text-[#1f1a17] hover:bg-[#f3ece1] disabled:opacity-35"
+                    aria-label={`เลื่อนกลุ่ม ${grp.name || gIdx + 1} ขึ้น`}
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={gIdx === options.length - 1}
+                    onClick={() => moveGroup(gIdx, 1)}
+                    className="rounded-lg border border-[#e8ded1] bg-white p-1.5 text-[#1f1a17] hover:bg-[#f3ece1] disabled:opacity-35"
+                    aria-label={`เลื่อนกลุ่ม ${grp.name || gIdx + 1} ลง`}
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeGroup(gIdx)}
+                    className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                    aria-label="ลบกลุ่มตัวเลือก"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="mt-2.5 space-y-1.5">

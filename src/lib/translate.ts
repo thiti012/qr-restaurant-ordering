@@ -153,6 +153,7 @@ export const TH_CULINARY_EN_DICTIONARY: Record<string, string> = {
   "น้ำแข็งน้อย": "Less Ice",
   "ไม่ใส่น้ำแข็ง": "No Ice",
   "ขนาด": "Size",
+  "ขนาดอาหาร": "Size",
   "เพิ่มท็อปปิ้ง": "Add Toppings",
   "เลือกท็อปปิ้ง": "Choose Toppings",
   "เลือกเส้น": "Choose Noodles",

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Flame, Minus, Plus, Sparkles, Utensils } from "lucide-react";
+import { Check, Flame, Maximize2, Minus, Plus, Sparkles, Utensils } from "lucide-react";
 import {
   CUSTOMER_TEXT,
   isQuickChipSelected,
@@ -35,6 +35,8 @@ function getOptionBadgeLabel(
 }
 
 function getOptionIcon(optionType: PublicOptionDTO["optionType"]) {
+  if (optionType === "size")
+    return <Maximize2 className="h-4 w-4 text-[#c84b31]" />;
   if (optionType === "spice") return <Flame className="h-4 w-4 text-[#c84b31]" />;
   if (optionType === "addon")
     return <Sparkles className="h-4 w-4 text-[#d9822b]" />;

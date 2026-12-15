@@ -22,9 +22,44 @@ const CHECK_COLUMNS_SQL = `
     COUNT(*) FILTER (
       WHERE (table_name = 'orders' AND column_name IN ('discount_amount', 'adjustment_note', 'adjusted_by_name', 'adjusted_at')) OR
             (table_name = 'order_items' AND column_name IN ('is_comped', 'comp_reason'))
-    )::int AS adj_cnt
+    )::int AS adj_cnt,
+    EXISTS (
+      SELECT 1
+      FROM pg_constraint c
+      JOIN pg_class t ON t.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE n.nspname = 'public'
+        AND t.relname = 'menu_options'
+        AND c.contype = 'c'
+        AND pg_get_constraintdef(c.oid) LIKE '%option_type%'
+        AND pg_get_constraintdef(c.oid) LIKE '%size%'
+    ) AS size_ready
   FROM information_schema.columns
   WHERE table_schema = 'public'
+`;
+
+const ENSURE_OPTION_TYPE_SIZE_DDL_SQL = `
+DO $$
+DECLARE
+  con RECORD;
+BEGIN
+  FOR con IN
+    SELECT c.conname
+    FROM pg_constraint c
+    JOIN pg_class t ON t.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    WHERE n.nspname = 'public'
+      AND t.relname = 'menu_options'
+      AND c.contype = 'c'
+      AND pg_get_constraintdef(c.oid) LIKE '%option_type%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.menu_options DROP CONSTRAINT IF EXISTS %I', con.conname);
+  END LOOP;
+END $$;
+
+ALTER TABLE public.menu_options
+  ADD CONSTRAINT chk_menu_options_type
+  CHECK (option_type IN ('size', 'protein', 'spice', 'addon', 'custom'));
 `;
 
 const ENSURE_ORDER_ADJUSTMENTS_DDL_SQL = `
@@ -222,12 +257,15 @@ WHERE name IN (
 `;
 
 async function runEnsure(): Promise<boolean> {
-  const check = await pool.query<{ en_cnt: number; adj_cnt: number }>(
-    CHECK_COLUMNS_SQL,
-  );
+  const check = await pool.query<{
+    en_cnt: number;
+    adj_cnt: number;
+    size_ready: boolean;
+  }>(CHECK_COLUMNS_SQL);
   const enReady = (check.rows[0]?.en_cnt ?? 0) >= 12;
   const adjReady = (check.rows[0]?.adj_cnt ?? 0) >= 6;
-  if (enReady && adjReady) {
+  const sizeReady = Boolean(check.rows[0]?.size_ready);
+  if (enReady && adjReady && sizeReady) {
     return true;
   }
 
@@ -257,6 +295,15 @@ async function runEnsure(): Promise<boolean> {
       if (hasMigTable) {
         await client.query(
           "INSERT INTO _schema_migrations (filename) VALUES ('0003_order_adjustments.sql') ON CONFLICT (filename) DO NOTHING",
+        );
+      }
+    }
+
+    if (!sizeReady) {
+      await client.query(ENSURE_OPTION_TYPE_SIZE_DDL_SQL);
+      if (hasMigTable) {
+        await client.query(
+          "INSERT INTO _schema_migrations (filename) VALUES ('0004_option_type_size.sql') ON CONFLICT (filename) DO NOTHING",
         );
       }
     }

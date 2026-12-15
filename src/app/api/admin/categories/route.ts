@@ -107,6 +107,17 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    let resolvedSortOrder = parsed.data.sortOrder;
+    if (resolvedSortOrder === undefined) {
+      const [maxRow] = await db
+        .select({
+          maxSort: sql<number>`COALESCE(MAX(${categories.sortOrder}), 0)::int`,
+        })
+        .from(categories)
+        .where(eq(categories.restaurantId, auth.admin.restaurant.id));
+      resolvedSortOrder = (maxRow?.maxSort ?? 0) + 1;
+    }
+
     const [created] = await db
       .insert(categories)
       .values({
@@ -115,7 +126,7 @@ export async function POST(request: NextRequest) {
         nameEn,
         description: parsed.data.description?.trim() || null,
         descriptionEn,
-        sortOrder: parsed.data.sortOrder,
+        sortOrder: resolvedSortOrder,
         isActive: parsed.data.isActive,
       })
       .returning();

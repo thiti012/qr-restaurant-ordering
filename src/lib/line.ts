@@ -28,6 +28,7 @@ export function formatLineOrderMessage(order: OrderDTO): string {
       `• ${item.itemNameSnapshot} x${item.quantity} (${formatBaht(item.lineTotal, symbol)})`,
     );
 
+    const sizes = item.options.filter((o) => o.optionTypeSnapshot === "size");
     const proteins = item.options.filter(
       (o) => o.optionTypeSnapshot === "protein",
     );
@@ -35,6 +36,18 @@ export function formatLineOrderMessage(order: OrderDTO): string {
     const addons = item.options.filter(
       (o) => o.optionTypeSnapshot === "addon" || o.optionTypeSnapshot === "custom",
     );
+
+    if (sizes.length > 0) {
+      lines.push(
+        `  - ขนาด: ${sizes
+          .map((s) =>
+            s.priceDeltaSnapshot > 0
+              ? `${s.valueNameSnapshot} (+${formatBaht(s.priceDeltaSnapshot, symbol)})`
+              : s.valueNameSnapshot,
+          )
+          .join(", ")}`,
+      );
+    }
 
     if (proteins.length > 0) {
       lines.push(

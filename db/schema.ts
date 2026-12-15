@@ -16,7 +16,7 @@ import {
 export const USER_ROLES = ["owner", "manager", "staff"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
-export const OPTION_TYPES = ["protein", "spice", "addon", "custom"] as const;
+export const OPTION_TYPES = ["size", "protein", "spice", "addon", "custom"] as const;
 export type OptionType = (typeof OPTION_TYPES)[number];
 
 export const SELECTION_TYPES = ["single", "multiple"] as const;
@@ -189,7 +189,7 @@ export const menuOptions = pgTable(
     index("idx_menu_options_item_sort").on(table.menuItemId, table.sortOrder),
     check(
       "chk_menu_options_type",
-      sql`${table.optionType} IN ('protein', 'spice', 'addon', 'custom')`,
+      sql`${table.optionType} IN ('size', 'protein', 'spice', 'addon', 'custom')`,
     ),
     check(
       "chk_menu_options_selection",

@@ -1,7 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Edit3, FolderPlus, Plus, Power, Sparkles, Trash2, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Edit3,
+  FolderPlus,
+  GripVertical,
+  Plus,
+  Power,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   MenuFormModal,
   type AdminCategoryItem,
@@ -35,6 +46,16 @@ export default function AdminMenuPage() {
   const [savingCat, setSavingCat] = useState(false);
   const [addingCat, setAddingCat] = useState(false);
   const [translatingCat, setTranslatingCat] = useState(false);
+  const [reorderingCats, setReorderingCats] = useState(false);
+  const [reorderSavedToast, setReorderSavedToast] = useState(false);
+  const [draggedCatId, setDraggedCatId] = useState<string | null>(null);
+  const [dragOverCatId, setDragOverCatId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!reorderSavedToast) return;
+    const timer = setTimeout(() => setReorderSavedToast(false), 1800);
+    return () => clearTimeout(timer);
+  }, [reorderSavedToast]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -92,7 +113,8 @@ export default function AdminMenuPage() {
           name: newCategoryName.trim(),
           nameEn: newCategoryNameEn.trim() || null,
           description: newCategoryDesc.trim() || null,
-          sortOrder: categories.length + 1,
+          sortOrder:
+            Math.max(0, ...categories.map((c) => c.sortOrder ?? 0)) + 1,
           isActive: true,
         }),
       });
@@ -110,6 +132,65 @@ export default function AdminMenuPage() {
     } finally {
       setAddingCat(false);
     }
+  };
+
+  const persistCategoryOrder = async (nextOrdered: AdminCategoryItem[]) => {
+    if (reorderingCats) return;
+    setCatError(null);
+    setReorderSavedToast(false);
+    setReorderingCats(true);
+    setCategories(
+      nextOrdered.map((cat, idx) => ({ ...cat, sortOrder: idx + 1 })),
+    );
+
+    try {
+      const res = await fetch("/api/admin/categories/reorder", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderedIds: nextOrdered.map((c) => c.id),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCatError(data.error || "ไม่สามารถบันทึกลำดับหมวดหมู่ได้");
+        await loadAll();
+        return;
+      }
+      if (Array.isArray(data.categories)) {
+        setCategories(data.categories);
+      }
+      setReorderSavedToast(true);
+    } catch {
+      setCatError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อบันทึกลำดับหมวดหมู่ได้");
+      await loadAll();
+    } finally {
+      setReorderingCats(false);
+    }
+  };
+
+  const handleMoveCategory = (index: number, direction: -1 | 1) => {
+    if (reorderingCats) return;
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= categories.length) return;
+    const next = [...categories];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    void persistCategoryOrder(next);
+  };
+
+  const handleDropCategory = (targetCatId: string) => {
+    const sourceId = draggedCatId;
+    setDraggedCatId(null);
+    setDragOverCatId(null);
+    if (!sourceId || sourceId === targetCatId || reorderingCats) return;
+    const fromIdx = categories.findIndex((c) => c.id === sourceId);
+    const toIdx = categories.findIndex((c) => c.id === targetCatId);
+    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+    const next = [...categories];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    void persistCategoryOrder(next);
   };
 
   const openEditCategory = (cat: AdminCategoryItem) => {
@@ -360,51 +441,150 @@ export default function AdminMenuPage() {
           <p className="mt-2 text-xs font-semibold text-red-600">{catError}</p>
         )}
 
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setSelectedCategoryId("all")}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-              selectedCategoryId === "all"
-                ? "bg-[#c84b31] text-white"
-                : "border border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17]"
-            }`}
-          >
-            ทั้งหมด ({items.length})
-          </button>
-          {categories.map((cat) => (
-            <div
-              key={cat.id}
-              className={`inline-flex items-center gap-1 rounded-full border py-1 pl-3.5 pr-1.5 text-xs font-bold ${
-                selectedCategoryId === cat.id
-                  ? "border-[#c84b31] bg-[#c84b31] text-white"
-                  : "border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17]"
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId("all")}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                selectedCategoryId === "all"
+                  ? "bg-[#c84b31] text-white"
+                  : "border border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17]"
               }`}
             >
-              <button
-                type="button"
-                onClick={() => setSelectedCategoryId(cat.id)}
+              ทั้งหมด ({items.length})
+            </button>
+            <span className="text-[11px] text-[#685d54]">
+              จัดลำดับหมวดหมู่ (ลากวางหรือกด ↑/↓) — หมวด #1 จะแสดงบนสุดในหน้า
+              &quot;ทั้งหมด&quot; ของลูกค้า
+            </span>
+          </div>
+
+          {reorderingCats ? (
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
+              กำลังบันทึกลำดับ...
+            </span>
+          ) : reorderSavedToast ? (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+              บันทึกลำดับแล้ว
+            </span>
+          ) : null}
+        </div>
+
+        <div className="mt-2.5 space-y-1.5">
+          {categories.map((cat, idx) => {
+            const isSelected = selectedCategoryId === cat.id;
+            const isDragging = draggedCatId === cat.id;
+            const isDragOver = dragOverCatId === cat.id;
+
+            return (
+              <div
+                key={cat.id}
+                draggable={!reorderingCats}
+                onDragStart={(e) => {
+                  setDraggedCatId(cat.id);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (draggedCatId && draggedCatId !== cat.id) {
+                    setDragOverCatId(cat.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverCatId === cat.id) {
+                    setDragOverCatId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDropCategory(cat.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedCatId(null);
+                  setDragOverCatId(null);
+                }}
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                  isDragOver
+                    ? "border-[#d9822b] bg-amber-50/80"
+                    : isSelected
+                      ? "border-[#c84b31] bg-[#c84b31]/[0.06]"
+                      : "border-[#e8ded1] bg-[#faf7f2] hover:bg-[#f3ece1]/70"
+                } ${isDragging ? "opacity-50" : ""}`}
               >
-                {cat.name} ({cat.itemCount ?? 0})
-              </button>
-              <button
-                type="button"
-                onClick={() => openEditCategory(cat)}
-                className="rounded-full p-1 hover:bg-black/10"
-                aria-label={`แก้ไขหมวดหมู่ ${cat.name}`}
-              >
-                <Edit3 className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteCategory(cat)}
-                className="rounded-full p-1 hover:bg-black/10"
-                aria-label={`ลบหมวดหมู่ ${cat.name}`}
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            </div>
-          ))}
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <GripVertical
+                    className="h-4 w-4 shrink-0 cursor-grab text-[#685d54]"
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                      idx === 0
+                        ? "bg-[#c84b31] text-white"
+                        : "bg-white text-[#685d54] ring-1 ring-[#e8ded1]"
+                    }`}
+                  >
+                    #{idx + 1}
+                    {idx === 0 ? " บนสุด" : ""}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategoryId(cat.id)}
+                    className={`min-w-0 flex-1 truncate text-left font-bold ${
+                      isSelected ? "text-[#c84b31]" : "text-[#1f1a17]"
+                    }`}
+                  >
+                    <span>{cat.name}</span>
+                    {cat.nameEn && (
+                      <span className="ml-1.5 font-normal text-[#685d54]">
+                        ({cat.nameEn})
+                      </span>
+                    )}
+                    <span className="ml-1.5 text-[11px] font-semibold text-[#685d54]">
+                      ({cat.itemCount ?? 0} เมนู)
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={idx === 0 || reorderingCats}
+                    onClick={() => handleMoveCategory(idx, -1)}
+                    aria-label={`เลื่อนขึ้น ${cat.name}`}
+                    className="rounded-lg border border-[#e8ded1] bg-white p-1.5 text-[#1f1a17] hover:bg-[#f3ece1] disabled:opacity-35"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === categories.length - 1 || reorderingCats}
+                    onClick={() => handleMoveCategory(idx, 1)}
+                    aria-label={`เลื่อนลง ${cat.name}`}
+                    className="rounded-lg border border-[#e8ded1] bg-white p-1.5 text-[#1f1a17] hover:bg-[#f3ece1] disabled:opacity-35"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditCategory(cat)}
+                    className="rounded-lg border border-[#e8ded1] bg-white p-1.5 text-[#685d54] hover:bg-[#f3ece1] hover:text-[#1f1a17]"
+                    aria-label={`แก้ไขหมวดหมู่ ${cat.name}`}
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCategory(cat)}
+                    className="rounded-lg border border-[#e8ded1] bg-white p-1.5 text-red-600 hover:bg-red-50"
+                    aria-label={`ลบหมวดหมู่ ${cat.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 

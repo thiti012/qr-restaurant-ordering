@@ -6,8 +6,15 @@ export const categoryInputSchema = z.object({
   nameEn: z.string().trim().max(80).nullable().optional(),
   description: z.string().trim().max(300).nullable().optional(),
   descriptionEn: z.string().trim().max(300).nullable().optional(),
-  sortOrder: z.number().int().min(0).max(9999).default(0),
+  sortOrder: z.number().int().min(0).max(9999).optional(),
   isActive: z.boolean().default(true),
+});
+
+export const categoryReorderSchema = z.object({
+  orderedIds: z
+    .array(z.string().uuid("รหัสหมวดหมู่ไม่ถูกต้อง"))
+    .min(1, "กรุณาระบุลำดับหมวดหมู่")
+    .max(200, "จำนวนหมวดหมู่มากเกินไป"),
 });
 
 export const categoryPatchSchema = z.object({

@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
-  Gift,
   Minus,
   Plus,
   Printer,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -39,9 +39,10 @@ interface DraftBillItem {
   name: string;
   nameEn?: string | null;
   unitPrice: number;
+  originalUnitPrice: number;
+  unitPriceOverride?: number | null;
+  isEdited?: boolean;
   quantity: number;
-  isComped: boolean;
-  compReason: string;
   specialInstructions: string;
   optionValueIds: string[];
   optionsSummary: string[];
@@ -69,6 +70,96 @@ function buildDefaultOptionSelections(
   return map;
 }
 
+function buildInitialSelectionsForDraft(
+  menuItem: BillPickerMenuItem,
+  existingOptionValueIds: string[],
+): Record<string, string[]> {
+  const existingSet = new Set(existingOptionValueIds);
+  const map: Record<string, string[]> = {};
+
+  for (const group of menuItem.options) {
+    const availableVals = group.values.filter((v) => v.isAvailable);
+    const matched = group.values
+      .filter((v) => existingSet.has(v.id))
+      .map((v) => v.id);
+
+    if (group.selectionType === "single") {
+      if (matched.length > 0) {
+        map[group.id] = [matched[0]];
+      } else if (group.isRequired) {
+        const defaults = availableVals.filter((v) => v.isDefault);
+        if (defaults.length > 0) {
+          map[group.id] = [defaults[0].id];
+        } else if (availableVals.length > 0) {
+          map[group.id] = [availableVals[0].id];
+        } else if (group.values.length > 0) {
+          map[group.id] = [group.values[0].id];
+        } else {
+          map[group.id] = [];
+        }
+      } else {
+        map[group.id] = [];
+      }
+    } else {
+      const clamped = matched.slice(0, group.maxSelect);
+      if (group.isRequired && clamped.length === 0) {
+        const defaults = availableVals
+          .filter((v) => v.isDefault)
+          .map((v) => v.id);
+        if (defaults.length > 0) {
+          map[group.id] = defaults.slice(0, group.maxSelect);
+        } else if (availableVals.length > 0) {
+          map[group.id] = [availableVals[0].id];
+        } else {
+          map[group.id] = [];
+        }
+      } else {
+        map[group.id] = clamped;
+      }
+    }
+  }
+
+  return map;
+}
+
+function calculateMenuOptionsPrice(
+  menuItem: BillPickerMenuItem,
+  selections: Record<string, string[]>,
+  symbol: string,
+): {
+  selectedIds: string[];
+  optionsSummary: string[];
+  unitPrice: number;
+} {
+  const selectedIds: string[] = [];
+  const optionsSummary: string[] = [];
+  let optionsTotal = 0;
+
+  for (const group of menuItem.options) {
+    const chosenIds = selections[group.id] ?? [];
+    for (const vid of chosenIds) {
+      const val = group.values.find((v) => v.id === vid);
+      if (val) {
+        selectedIds.push(val.id);
+        optionsTotal += val.priceDelta;
+        optionsSummary.push(
+          `${val.name}${
+            val.priceDelta > 0
+              ? ` (+${formatBaht(val.priceDelta, symbol)})`
+              : ""
+          }`,
+        );
+      }
+    }
+  }
+
+  return {
+    selectedIds,
+    optionsSummary,
+    unitPrice: menuItem.basePrice + optionsTotal,
+  };
+}
+
 let draftIdSequence = 0;
 
 function nextDraftId(prefix: string): string {
@@ -94,30 +185,34 @@ export function OrderBillModal({
   const symbol = order.currencySymbol ?? "฿";
 
   const [draftItems, setDraftItems] = useState<DraftBillItem[]>(() =>
-    order.items.map((item) => ({
-      draftId: `existing-${item.id}`,
-      kind: "existing",
-      orderItemId: item.id,
-      menuItemId: item.menuItemId ?? undefined,
-      name: item.itemNameSnapshot,
-      nameEn: item.itemNameEnSnapshot ?? null,
-      unitPrice: item.unitPriceSnapshot,
-      quantity: item.quantity,
-      isComped: Boolean(item.isComped),
-      compReason: item.compReason ?? "ร้านทำผิด / แถมฟรี",
-      specialInstructions: item.specialInstructions ?? "",
-      optionValueIds: item.options
-        .map((o) => o.optionValueId)
-        .filter((v): v is string => Boolean(v)),
-      optionsSummary: item.options.map(
-        (o) =>
-          `${o.valueNameSnapshot}${
-            o.priceDeltaSnapshot > 0
-              ? ` (+${formatBaht(o.priceDeltaSnapshot, symbol)})`
-              : ""
-          }`,
-      ),
-    })),
+    order.items.map((item) => {
+      const effectiveUnit = item.isComped ? 0 : item.unitPriceSnapshot;
+      return {
+        draftId: `existing-${item.id}`,
+        kind: "existing",
+        orderItemId: item.id,
+        menuItemId: item.menuItemId ?? undefined,
+        name: item.itemNameSnapshot,
+        nameEn: item.itemNameEnSnapshot ?? null,
+        unitPrice: effectiveUnit,
+        originalUnitPrice: item.unitPriceSnapshot,
+        unitPriceOverride: item.isComped ? 0 : null,
+        isEdited: Boolean(item.isComped),
+        quantity: item.quantity,
+        specialInstructions: item.specialInstructions ?? "",
+        optionValueIds: item.options
+          .map((o) => o.optionValueId)
+          .filter((v): v is string => Boolean(v)),
+        optionsSummary: item.options.map(
+          (o) =>
+            `${o.valueNameSnapshot}${
+              o.priceDeltaSnapshot > 0
+                ? ` (+${formatBaht(o.priceDeltaSnapshot, symbol)})`
+                : ""
+            }`,
+        ),
+      };
+    }),
   );
 
   const [discountInput, setDiscountInput] = useState(
@@ -134,6 +229,21 @@ export function OrderBillModal({
   const [swapTargetDraftId, setSwapTargetDraftId] = useState<string | null>(
     null,
   );
+
+  // Item editor state (for "แก้ไขเพิ่มเติม")
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [editScope, setEditScope] = useState<"all" | "split">("all");
+  const [editSplitQty, setEditSplitQty] = useState<number>(1);
+  const [editName, setEditName] = useState("");
+  const [editOptionSelections, setEditOptionSelections] = useState<
+    Record<string, string[]>
+  >({});
+  const [editUnitPriceInput, setEditUnitPriceInput] = useState("0");
+  const [editPriceManuallyTouched, setEditPriceManuallyTouched] =
+    useState(false);
+  const [editSpecialNote, setEditSpecialNote] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const editPanelRef = useRef<HTMLDivElement | null>(null);
 
   // Inline option configurator for menu items that have options
   const [configuringMenuItem, setConfiguringMenuItem] =
@@ -158,6 +268,25 @@ export function OrderBillModal({
     [draftItems, swapTargetDraftId],
   );
 
+  const editingItem = useMemo(
+    () => draftItems.find((i) => i.draftId === editingDraftId) ?? null,
+    [draftItems, editingDraftId],
+  );
+
+  const editingMenuItem = useMemo(() => {
+    if (!editingItem?.menuItemId) return null;
+    return menuItems.find((m) => m.id === editingItem.menuItemId) ?? null;
+  }, [editingItem, menuItems]);
+
+  const editingCalculatedMenu = useMemo(() => {
+    if (!editingMenuItem || editingMenuItem.options.length === 0) return null;
+    return calculateMenuOptionsPrice(
+      editingMenuItem,
+      editOptionSelections,
+      symbol,
+    );
+  }, [editingMenuItem, editOptionSelections, symbol]);
+
   const filteredMenuItems = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
     return menuItems.filter((item) => {
@@ -174,16 +303,7 @@ export function OrderBillModal({
 
   const subtotalAmount = useMemo(() => {
     return draftItems.reduce(
-      (sum, item) =>
-        sum + (item.isComped ? 0 : item.unitPrice * item.quantity),
-      0,
-    );
-  }, [draftItems]);
-
-  const compedWaivedAmount = useMemo(() => {
-    return draftItems.reduce(
-      (sum, item) =>
-        sum + (item.isComped ? item.unitPrice * item.quantity : 0),
+      (sum, item) => sum + item.unitPrice * item.quantity,
       0,
     );
   }, [draftItems]);
@@ -191,6 +311,208 @@ export function OrderBillModal({
   const parsedDiscount = Math.max(0, Number.parseFloat(discountInput) || 0);
   const clampedDiscount = Math.min(parsedDiscount, subtotalAmount);
   const grandTotal = Math.max(0, subtotalAmount - clampedDiscount);
+
+  const handleOpenItemEditor = (item: DraftBillItem) => {
+    setSwapTargetDraftId(null);
+    setConfiguringMenuItem(null);
+    setError(null);
+    setEditError(null);
+    setEditingDraftId(item.draftId);
+    setEditScope("all");
+    setEditSplitQty(1);
+    setEditName(item.name);
+    setEditUnitPriceInput(String(item.unitPrice));
+    setEditPriceManuallyTouched(item.unitPriceOverride != null);
+    setEditSpecialNote(item.specialInstructions);
+
+    const matchedMenu = item.menuItemId
+      ? menuItems.find((m) => m.id === item.menuItemId)
+      : undefined;
+    if (matchedMenu && matchedMenu.options.length > 0) {
+      setEditOptionSelections(
+        buildInitialSelectionsForDraft(matchedMenu, item.optionValueIds),
+      );
+    } else {
+      setEditOptionSelections({});
+    }
+
+    setTimeout(() => {
+      editPanelRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }, 40);
+  };
+
+  const handleToggleEditOption = (
+    group: BillPickerOptionGroup,
+    valueId: string,
+  ) => {
+    setEditError(null);
+    const current = editOptionSelections[group.id] ?? [];
+    let nextGroupVals: string[];
+
+    if (group.selectionType === "single") {
+      if (current.includes(valueId) && !group.isRequired) {
+        nextGroupVals = [];
+      } else {
+        nextGroupVals = [valueId];
+      }
+    } else if (current.includes(valueId)) {
+      nextGroupVals = current.filter((v) => v !== valueId);
+    } else {
+      if (current.length >= group.maxSelect) {
+        setEditError(
+          `"${group.name}" เลือกได้สูงสุด ${group.maxSelect} รายการ`,
+        );
+        return;
+      }
+      nextGroupVals = [...current, valueId];
+    }
+
+    const nextSelections = {
+      ...editOptionSelections,
+      [group.id]: nextGroupVals,
+    };
+    setEditOptionSelections(nextSelections);
+
+    if (editingMenuItem && !editPriceManuallyTouched) {
+      const calc = calculateMenuOptionsPrice(
+        editingMenuItem,
+        nextSelections,
+        symbol,
+      );
+      setEditUnitPriceInput(String(calc.unitPrice));
+    }
+  };
+
+  const handleAdjustEditPriceDelta = (delta: number) => {
+    const current = Number.parseFloat(editUnitPriceInput);
+    const base = Number.isFinite(current) ? current : 0;
+    const next = Math.max(0, Math.round((base + delta) * 100) / 100);
+    setEditUnitPriceInput(String(next));
+    setEditPriceManuallyTouched(true);
+  };
+
+  const handleQuickEditNoteChip = (preset: string) => {
+    const trimmed = editSpecialNote.trim();
+    if (!trimmed) {
+      setEditSpecialNote(preset);
+      return;
+    }
+    if (trimmed === preset) {
+      setEditSpecialNote("");
+      return;
+    }
+    if (!trimmed.includes(preset)) {
+      setEditSpecialNote(`${trimmed}, ${preset}`);
+    }
+  };
+
+  const handleSaveItemEdit = () => {
+    if (!editingItem) return;
+    setEditError(null);
+
+    const parsedPrice = Number.parseFloat(editUnitPriceInput);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+      setEditError("ราคาต่อชิ้นต้องเป็นตัวเลขที่ไม่ติดลบ");
+      return;
+    }
+
+    let updatedEntry: DraftBillItem;
+
+    if (editingMenuItem && editingMenuItem.options.length > 0) {
+      for (const group of editingMenuItem.options) {
+        const chosen = editOptionSelections[group.id] ?? [];
+        if (group.isRequired && chosen.length === 0) {
+          setEditError(`กรุณาเลือก "${group.name}"`);
+          return;
+        }
+      }
+
+      const calc = calculateMenuOptionsPrice(
+        editingMenuItem,
+        editOptionSelections,
+        symbol,
+      );
+      const hasOverride = Math.abs(parsedPrice - calc.unitPrice) >= 0.005;
+
+      updatedEntry = {
+        ...editingItem,
+        kind: "menu",
+        menuItemId: editingMenuItem.id,
+        name: editingMenuItem.name,
+        nameEn: editingMenuItem.nameEn,
+        unitPrice: parsedPrice,
+        originalUnitPrice: calc.unitPrice,
+        unitPriceOverride: hasOverride ? parsedPrice : null,
+        isEdited: true,
+        specialInstructions: editSpecialNote.trim(),
+        optionValueIds: calc.selectedIds,
+        optionsSummary: calc.optionsSummary,
+      };
+    } else if (editingItem.kind === "custom") {
+      const trimmedName = editName.trim();
+      if (!trimmedName) {
+        setEditError("กรุณาระบุชื่อรายการ");
+        return;
+      }
+      updatedEntry = {
+        ...editingItem,
+        kind: "custom",
+        name: trimmedName,
+        unitPrice: parsedPrice,
+        originalUnitPrice: parsedPrice,
+        unitPriceOverride: null,
+        isEdited: true,
+        specialInstructions: editSpecialNote.trim(),
+      };
+    } else {
+      const hasOverride =
+        Math.abs(parsedPrice - editingItem.originalUnitPrice) >= 0.005;
+      updatedEntry = {
+        ...editingItem,
+        unitPrice: parsedPrice,
+        unitPriceOverride: hasOverride ? parsedPrice : null,
+        isEdited: true,
+        specialInstructions: editSpecialNote.trim(),
+      };
+    }
+
+    if (
+      editingItem.quantity > 1 &&
+      editScope === "split" &&
+      editSplitQty >= 1 &&
+      editSplitQty < editingItem.quantity
+    ) {
+      const remainQty = editingItem.quantity - editSplitQty;
+      setDraftItems((prev) =>
+        prev.flatMap((d) =>
+          d.draftId === editingItem.draftId
+            ? [
+                { ...d, quantity: remainQty },
+                {
+                  ...updatedEntry,
+                  draftId: nextDraftId("edited"),
+                  quantity: editSplitQty,
+                },
+              ]
+            : [d],
+        ),
+      );
+    } else {
+      setDraftItems((prev) =>
+        prev.map((d) =>
+          d.draftId === editingItem.draftId
+            ? { ...updatedEntry, draftId: d.draftId, quantity: d.quantity }
+            : d,
+        ),
+      );
+    }
+
+    setEditingDraftId(null);
+    setEditError(null);
+  };
 
   const handleApplyMenuEntryToDraft = (
     menuItem: BillPickerMenuItem,
@@ -206,9 +528,9 @@ export function OrderBillModal({
       name: menuItem.name,
       nameEn: menuItem.nameEn,
       unitPrice,
+      originalUnitPrice: unitPrice,
+      unitPriceOverride: null,
       quantity: 1,
-      isComped: false,
-      compReason: "ร้านทำผิด / แถมฟรี",
       specialInstructions: specialNote.trim(),
       optionValueIds: selectedValueIds,
       optionsSummary,
@@ -230,7 +552,7 @@ export function OrderBillModal({
           (d) =>
             d.kind === "menu" &&
             d.menuItemId === menuItem.id &&
-            !d.isComped &&
+            d.unitPriceOverride == null &&
             !d.specialInstructions &&
             !specialNote.trim() &&
             [...d.optionValueIds].sort().join(",") === keySig,
@@ -251,6 +573,7 @@ export function OrderBillModal({
 
   const handleSelectMenuItem = (item: BillPickerMenuItem) => {
     setError(null);
+    setEditingDraftId(null);
     if (item.options.length === 0) {
       handleApplyMenuEntryToDraft(item, [], [], item.basePrice, "");
       return;
@@ -290,37 +613,25 @@ export function OrderBillModal({
   const handleConfirmConfiguredItem = () => {
     if (!configuringMenuItem) return;
 
-    const selectedIds: string[] = [];
-    const optionsSummary: string[] = [];
-    let optionsTotal = 0;
-
     for (const group of configuringMenuItem.options) {
       const chosenIds = optionSelections[group.id] ?? [];
       if (group.isRequired && chosenIds.length === 0) {
         setConfigError(`กรุณาเลือก "${group.name}"`);
         return;
       }
-      for (const vid of chosenIds) {
-        const val = group.values.find((v) => v.id === vid);
-        if (val) {
-          selectedIds.push(val.id);
-          optionsTotal += val.priceDelta;
-          optionsSummary.push(
-            `${val.name}${
-              val.priceDelta > 0
-                ? ` (+${formatBaht(val.priceDelta, symbol)})`
-                : ""
-            }`,
-          );
-        }
-      }
     }
+
+    const calc = calculateMenuOptionsPrice(
+      configuringMenuItem,
+      optionSelections,
+      symbol,
+    );
 
     handleApplyMenuEntryToDraft(
       configuringMenuItem,
-      selectedIds,
-      optionsSummary,
-      configuringMenuItem.basePrice + optionsTotal,
+      calc.selectedIds,
+      calc.optionsSummary,
+      calc.unitPrice,
       configSpecialNote,
     );
   };
@@ -345,9 +656,9 @@ export function OrderBillModal({
       kind: "custom",
       name: trimmedName,
       unitPrice,
+      originalUnitPrice: unitPrice,
+      unitPriceOverride: null,
       quantity: qty,
-      isComped: false,
-      compReason: "ร้านทำผิด / แถมฟรี",
       specialInstructions: customNote.trim(),
       optionValueIds: [],
       optionsSummary: [],
@@ -384,11 +695,10 @@ export function OrderBillModal({
           return {
             kind: "existing",
             orderItemId: item.orderItemId,
+            unitPriceOverride: item.unitPriceOverride ?? null,
             quantity: item.quantity,
-            isComped: item.isComped,
-            compReason: item.isComped
-              ? item.compReason.trim() || "ร้านทำผิด / แถมฟรี"
-              : null,
+            isComped: false,
+            compReason: null,
             specialInstructions: item.specialInstructions.trim() || null,
           };
         }
@@ -397,11 +707,10 @@ export function OrderBillModal({
             kind: "menu",
             menuItemId: item.menuItemId,
             optionValueIds: item.optionValueIds,
+            unitPriceOverride: item.unitPriceOverride ?? null,
             quantity: item.quantity,
-            isComped: item.isComped,
-            compReason: item.isComped
-              ? item.compReason.trim() || "ร้านทำผิด / แถมฟรี"
-              : null,
+            isComped: false,
+            compReason: null,
             specialInstructions: item.specialInstructions.trim() || null,
           };
         }
@@ -411,10 +720,8 @@ export function OrderBillModal({
           nameEn: item.nameEn ?? null,
           unitPrice: item.unitPrice,
           quantity: item.quantity,
-          isComped: item.isComped,
-          compReason: item.isComped
-            ? item.compReason.trim() || "ร้านทำผิด / แถมฟรี"
-            : null,
+          isComped: false,
+          compReason: null,
           specialInstructions: item.specialInstructions.trim() || null,
         };
       });
@@ -457,7 +764,7 @@ export function OrderBillModal({
             <p className="text-xs text-[#685d54]">
               {order.tableNumber ? `โต๊ะ ${order.tableNumber}` : "ไม่ระบุโต๊ะ"}
               {order.customerName ? ` • ${order.customerName}` : ""} •
-              สามารถเพิ่มอาหาร/เครื่องดื่ม เปลี่ยนเมนูที่ทำผิด หรือใส่ส่วนลดก่อนบันทึกได้
+              สามารถเพิ่มอาหาร/เครื่องดื่ม แก้ไขตัวเลือก/Add-on เปลี่ยนเมนู หรือใส่ส่วนลดก่อนบันทึกได้
             </p>
           </div>
           <button
@@ -501,9 +808,9 @@ export function OrderBillModal({
               ) : (
                 <div className="space-y-2.5">
                   {draftItems.map((item) => {
-                    const originalTotal = item.unitPrice * item.quantity;
-                    const effectiveTotal = item.isComped ? 0 : originalTotal;
+                    const effectiveTotal = item.unitPrice * item.quantity;
                     const isSwappingThis = swapTargetDraftId === item.draftId;
+                    const isEditingThis = editingDraftId === item.draftId;
 
                     return (
                       <div
@@ -511,8 +818,8 @@ export function OrderBillModal({
                         className={`rounded-2xl border p-3 transition ${
                           isSwappingThis
                             ? "border-[#d9822b] bg-amber-50/70"
-                            : item.isComped
-                              ? "border-emerald-200 bg-emerald-50/50"
+                            : isEditingThis
+                              ? "border-[#c84b31] bg-[#c84b31]/[0.04]"
                               : "border-[#e8ded1] bg-[#faf7f2]"
                         }`}
                       >
@@ -527,14 +834,14 @@ export function OrderBillModal({
                                   รายการพิเศษ
                                 </span>
                               )}
-                              {item.kind === "menu" && (
+                              {item.kind === "menu" && !item.isEdited && (
                                 <span className="rounded-full bg-[#c84b31]/10 px-2 py-0.5 text-[10px] font-semibold text-[#c84b31]">
                                   เพิ่มใหม่
                                 </span>
                               )}
-                              {item.isComped && (
-                                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                  แถมฟรี ฿0
+                              {item.isEdited && (
+                                <span className="rounded-full bg-[#c84b31]/15 px-2 py-0.5 text-[10px] font-bold text-[#c84b31]">
+                                  แก้ไขแล้ว
                                 </span>
                               )}
                             </div>
@@ -552,20 +859,9 @@ export function OrderBillModal({
                           </div>
 
                           <div className="text-right tabular-nums">
-                            {item.isComped ? (
-                              <div>
-                                <span className="mr-1.5 text-xs text-[#685d54] line-through">
-                                  {formatBaht(originalTotal, symbol)}
-                                </span>
-                                <span className="text-sm font-bold text-emerald-700">
-                                  {formatBaht(0, symbol)}
-                                </span>
-                              </div>
-                            ) : (
-                              <p className="text-sm font-bold text-[#1f1a17]">
-                                {formatBaht(effectiveTotal, symbol)}
-                              </p>
-                            )}
+                            <p className="text-sm font-bold text-[#1f1a17]">
+                              {formatBaht(effectiveTotal, symbol)}
+                            </p>
                             <p className="text-[10px] text-[#685d54]">
                               {formatBaht(item.unitPrice, symbol)} / ชิ้น
                             </p>
@@ -624,6 +920,7 @@ export function OrderBillModal({
                               onClick={() => {
                                 setAddTab("menu");
                                 setConfiguringMenuItem(null);
+                                setEditingDraftId(null);
                                 setSwapTargetDraftId((prev) =>
                                   prev === item.draftId ? null : item.draftId,
                                 );
@@ -640,23 +937,22 @@ export function OrderBillModal({
 
                             <button
                               type="button"
-                              onClick={() =>
-                                setDraftItems((prev) =>
-                                  prev.map((d) =>
-                                    d.draftId === item.draftId
-                                      ? { ...d, isComped: !d.isComped }
-                                      : d,
-                                  ),
-                                )
-                              }
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-                                item.isComped
-                                  ? "border-emerald-600 bg-emerald-600 text-white"
-                                  : "border-[#e8ded1] bg-white text-[#2e6f40] hover:bg-emerald-50"
+                              onClick={() => {
+                                if (isEditingThis) {
+                                  setEditingDraftId(null);
+                                  setEditError(null);
+                                } else {
+                                  handleOpenItemEditor(item);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                                isEditingThis
+                                  ? "border-[#c84b31] bg-[#c84b31] text-white"
+                                  : "border-[#e8ded1] bg-white text-[#c84b31] hover:bg-[#c84b31]/5"
                               }`}
                             >
-                              <Gift className="h-3 w-3" />
-                              ทำผิด/ฟรี ฿0
+                              <SlidersHorizontal className="h-3 w-3" />
+                              แก้ไขเพิ่มเติม
                             </button>
 
                             <button
@@ -665,6 +961,9 @@ export function OrderBillModal({
                               onClick={() => {
                                 if (swapTargetDraftId === item.draftId) {
                                   setSwapTargetDraftId(null);
+                                }
+                                if (editingDraftId === item.draftId) {
+                                  setEditingDraftId(null);
                                 }
                                 setDraftItems((prev) =>
                                   prev.filter(
@@ -678,26 +977,6 @@ export function OrderBillModal({
                             </button>
                           </div>
                         </div>
-
-                        {item.isComped && (
-                          <div className="mt-2">
-                            <input
-                              type="text"
-                              value={item.compReason}
-                              onChange={(e) =>
-                                setDraftItems((prev) =>
-                                  prev.map((d) =>
-                                    d.draftId === item.draftId
-                                      ? { ...d, compReason: e.target.value }
-                                      : d,
-                                  ),
-                                )
-                              }
-                              placeholder="เหตุผล เช่น ร้านทำผิด / แถมฟรีขออภัยลูกค้า"
-                              className="h-8 w-full rounded-lg border border-emerald-200 bg-white px-2.5 text-[11px]"
-                            />
-                          </div>
-                        )}
                       </div>
                     );
                   })}
@@ -750,19 +1029,11 @@ export function OrderBillModal({
 
               <div className="rounded-2xl bg-[#faf7f2] p-3.5 text-xs">
                 <div className="flex justify-between text-[#685d54]">
-                  <span>รวมรายการที่คิดเงิน</span>
+                  <span>รวมรายการ</span>
                   <span className="font-semibold tabular-nums">
                     {formatBaht(subtotalAmount, symbol)}
                   </span>
                 </div>
-                {compedWaivedAmount > 0 && (
-                  <div className="mt-1 flex justify-between text-emerald-700">
-                    <span>มูลค่ารายการทำผิด / แถมฟรี</span>
-                    <span className="font-semibold tabular-nums">
-                      -{formatBaht(compedWaivedAmount, symbol)}
-                    </span>
-                  </div>
-                )}
                 {clampedDiscount > 0 && (
                   <div className="mt-1 flex justify-between text-[#c84b31]">
                     <span>ส่วนลดท้ายบิล</span>
@@ -781,7 +1052,7 @@ export function OrderBillModal({
             </div>
           </div>
 
-          {/* Right: Add Menu Item / Custom Item Picker */}
+          {/* Right: Item Editor OR Add Menu / Custom Item Picker */}
           <div className="flex flex-col bg-[#faf7f2]/70 p-5 lg:col-span-5 lg:overflow-y-auto">
             <div className="inline-flex rounded-xl border border-[#e8ded1] bg-white p-1">
               <button
@@ -789,9 +1060,10 @@ export function OrderBillModal({
                 onClick={() => {
                   setAddTab("menu");
                   setConfiguringMenuItem(null);
+                  setEditingDraftId(null);
                 }}
                 className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition ${
-                  addTab === "menu"
+                  !editingItem && addTab === "menu"
                     ? "bg-[#c84b31] text-white"
                     : "text-[#685d54] hover:text-[#1f1a17]"
                 }`}
@@ -803,9 +1075,10 @@ export function OrderBillModal({
                 onClick={() => {
                   setAddTab("custom");
                   setConfiguringMenuItem(null);
+                  setEditingDraftId(null);
                 }}
                 className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition ${
-                  addTab === "custom"
+                  !editingItem && addTab === "custom"
                     ? "bg-[#c84b31] text-white"
                     : "text-[#685d54] hover:text-[#1f1a17]"
                 }`}
@@ -814,7 +1087,289 @@ export function OrderBillModal({
               </button>
             </div>
 
-            {addTab === "menu" ? (
+            {editingItem ? (
+              <div
+                ref={editPanelRef}
+                className="mt-4 flex-1 space-y-3 rounded-2xl border border-[#c84b31]/35 bg-white p-4 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-2 border-b border-[#e8ded1] pb-2.5">
+                  <div>
+                    <p className="text-sm font-bold text-[#1f1a17]">
+                      แก้ไขเพิ่มเติม: {editingItem.name}
+                    </p>
+                    <p className="text-[11px] text-[#685d54]">
+                      ปรับตัวเลือก Add-on หรือแก้ไขราคาต่อชิ้นเมื่อทำรายการผิดพลาด
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDraftId(null);
+                      setEditError(null);
+                    }}
+                    className="rounded-lg border border-[#e8ded1] px-2.5 py-1 text-[11px] font-bold text-[#685d54] hover:bg-[#f3ece1]"
+                  >
+                    ย้อนกลับ
+                  </button>
+                </div>
+
+                {editingItem.quantity > 1 && (
+                  <div className="rounded-xl border border-[#e8ded1] bg-[#faf7f2] p-2.5">
+                    <p className="text-[11px] font-bold text-[#1f1a17]">
+                      จำนวนในรายการนี้มี {editingItem.quantity} ชิ้น — ต้องการแก้ไขอย่างไร?
+                    </p>
+                    <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditScope("all")}
+                        className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                          editScope === "all"
+                            ? "border-[#c84b31] bg-[#c84b31] text-white"
+                            : "border-[#e8ded1] bg-white text-[#1f1a17]"
+                        }`}
+                      >
+                        แก้ทั้งหมด ({editingItem.quantity} ชิ้น)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditScope("split")}
+                        className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition ${
+                          editScope === "split"
+                            ? "border-[#c84b31] bg-[#c84b31] text-white"
+                            : "border-[#e8ded1] bg-white text-[#1f1a17]"
+                        }`}
+                      >
+                        แยกออกมาแก้บางชิ้น
+                      </button>
+                    </div>
+                    {editScope === "split" && (
+                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px]">
+                        <span className="font-semibold text-[#685d54]">
+                          แยกมาแก้ (คงเดิม {editingItem.quantity - editSplitQty} ชิ้น):
+                        </span>
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-[#e8ded1] p-0.5">
+                          <button
+                            type="button"
+                            aria-label="ลดจำนวนที่แยก"
+                            onClick={() =>
+                              setEditSplitQty((q) => Math.max(1, q - 1))
+                            }
+                            className="rounded p-1 hover:bg-[#f3ece1]"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="min-w-[24px] text-center font-bold tabular-nums">
+                            {editSplitQty}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="เพิ่มจำนวนที่แยก"
+                            onClick={() =>
+                              setEditSplitQty((q) =>
+                                Math.min(editingItem.quantity - 1, q + 1),
+                              )
+                            }
+                            className="rounded p-1 hover:bg-[#f3ece1]"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
+                  {editingItem.kind === "custom" && (
+                    <div>
+                      <label className="block text-xs font-bold text-[#1f1a17]">
+                        ชื่อรายการพิเศษ *
+                      </label>
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="mt-1 h-9 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs font-semibold"
+                      />
+                    </div>
+                  )}
+
+                  {editingMenuItem && editingMenuItem.options.length > 0 && (
+                    <div className="space-y-2.5">
+                      {editingMenuItem.options.map((group) => {
+                        const selectedIds = editOptionSelections[group.id] ?? [];
+                        return (
+                          <div key={group.id}>
+                            <p className="text-xs font-bold text-[#1f1a17]">
+                              {group.name}{" "}
+                              {group.isRequired && (
+                                <span className="text-[#c84b31]">*</span>
+                              )}
+                            </p>
+                            <div className="mt-1 flex flex-wrap gap-1.5">
+                              {group.values.map((val) => {
+                                const active = selectedIds.includes(val.id);
+                                return (
+                                  <button
+                                    key={val.id}
+                                    type="button"
+                                    onClick={() =>
+                                      handleToggleEditOption(group, val.id)
+                                    }
+                                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                      active
+                                        ? "border-[#c84b31] bg-[#c84b31] text-white"
+                                        : "border-[#e8ded1] bg-[#faf7f2] text-[#1f1a17] hover:bg-[#f3ece1]"
+                                    }`}
+                                  >
+                                    {val.name}
+                                    {val.priceDelta > 0
+                                      ? ` +${formatBaht(val.priceDelta, symbol)}`
+                                      : ""}
+                                    {!val.isAvailable ? " (หมด)" : ""}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-[#e8ded1] bg-[#faf7f2] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-[#1f1a17]">
+                        ราคาต่อชิ้น ({symbol})
+                      </label>
+                      {editingCalculatedMenu ? (
+                        Math.abs(
+                          (Number.parseFloat(editUnitPriceInput) || 0) -
+                            editingCalculatedMenu.unitPrice,
+                        ) >= 0.005 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditUnitPriceInput(
+                                String(editingCalculatedMenu.unitPrice),
+                              );
+                              setEditPriceManuallyTouched(false);
+                            }}
+                            className="text-[11px] font-bold text-[#c84b31] underline hover:text-[#a83b24]"
+                          >
+                            ใช้ราคาตามตัวเลือก (
+                            {formatBaht(editingCalculatedMenu.unitPrice, symbol)})
+                          </button>
+                        )
+                      ) : (
+                        Math.abs(
+                          (Number.parseFloat(editUnitPriceInput) || 0) -
+                            editingItem.originalUnitPrice,
+                        ) >= 0.005 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditUnitPriceInput(
+                                String(editingItem.originalUnitPrice),
+                              );
+                              setEditPriceManuallyTouched(false);
+                            }}
+                            className="text-[11px] font-bold text-[#c84b31] underline hover:text-[#a83b24]"
+                          >
+                            คืนราคาเดิม (
+                            {formatBaht(editingItem.originalUnitPrice, symbol)})
+                          </button>
+                        )
+                      )}
+                    </div>
+
+                    <input
+                      type="number"
+                      min={0}
+                      step="1"
+                      value={editUnitPriceInput}
+                      onChange={(e) => {
+                        setEditUnitPriceInput(e.target.value);
+                        setEditPriceManuallyTouched(true);
+                      }}
+                      className="mt-1.5 h-9 w-full rounded-xl border border-[#e8ded1] bg-white px-3 text-sm font-bold tabular-nums"
+                    />
+
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {[-20, -10, -5, 5, 10, 20].map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          onClick={() => handleAdjustEditPriceDelta(delta)}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-bold tabular-nums transition ${
+                            delta < 0
+                              ? "border-red-200 bg-white text-red-700 hover:bg-red-50"
+                              : "border-emerald-200 bg-white text-[#2e6f40] hover:bg-emerald-50"
+                          }`}
+                        >
+                          {delta > 0 ? `+${delta}` : delta}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-[#1f1a17]">
+                      หมายเหตุรายการ (ไม่บังคับ)
+                    </label>
+                    <input
+                      type="text"
+                      value={editSpecialNote}
+                      onChange={(e) => setEditSpecialNote(e.target.value)}
+                      placeholder="เช่น ไม่ได้เพิ่มไข่ดาว, เปลี่ยนเป็นหมูสับ"
+                      className="mt-1 h-9 w-full rounded-xl border border-[#e8ded1] bg-[#faf7f2] px-3 text-xs"
+                    />
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {[
+                        "ไม่ได้เพิ่มไข่ดาว",
+                        "เปลี่ยนเนื้อสัตว์",
+                        "เพิ่มพิเศษหน้าร้าน",
+                      ].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleQuickEditNoteChip(preset)}
+                          className="rounded-full border border-[#e8ded1] bg-[#faf7f2] px-2.5 py-0.5 text-[10px] font-semibold text-[#685d54] hover:border-[#c84b31] hover:text-[#c84b31]"
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {editError && (
+                  <p className="text-xs font-semibold text-red-600">
+                    {editError}
+                  </p>
+                )}
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDraftId(null);
+                      setEditError(null);
+                    }}
+                    className="rounded-xl border border-[#e8ded1] bg-white px-3.5 py-2.5 text-xs font-bold text-[#685d54] hover:bg-[#f3ece1]"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveItemEdit}
+                    className="flex-1 rounded-xl bg-[#2e6f40] py-2.5 text-xs font-bold text-white hover:bg-[#245932]"
+                  >
+                    บันทึกการแก้ไขรายการนี้
+                  </button>
+                </div>
+              </div>
+            ) : addTab === "menu" ? (
               configuringMenuItem ? (
                 <div className="mt-4 flex-1 space-y-3 rounded-2xl border border-[#e8ded1] bg-white p-4">
                   <div className="flex items-start justify-between gap-2 border-b border-[#e8ded1] pb-2.5">

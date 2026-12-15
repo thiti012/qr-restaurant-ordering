@@ -63,6 +63,7 @@ type OrderSummaryRow = {
   completed_revenue: string;
   completed_orders: number;
   completed_discount: string;
+  adjusted_orders: number;
   active_orders: number;
   active_revenue: string;
   cancelled_orders: number;
@@ -175,6 +176,11 @@ export async function GET(request: NextRequest) {
           ), 0)::text AS completed_discount,
           COUNT(*) FILTER (
             WHERE order_date BETWEEN ${startDate}::date AND ${endDate}::date
+              AND status = 'completed'
+              AND adjusted_at IS NOT NULL
+          )::int AS adjusted_orders,
+          COUNT(*) FILTER (
+            WHERE order_date BETWEEN ${startDate}::date AND ${endDate}::date
               AND status IN ('pending', 'accepted', 'preparing', 'ready')
           )::int AS active_orders,
           COALESCE(SUM(total_amount) FILTER (
@@ -262,6 +268,7 @@ export async function GET(request: NextRequest) {
     const completedOrders = sRow?.completed_orders ?? 0;
     const completedDiscount =
       Number.parseFloat(sRow?.completed_discount ?? "0") || 0;
+    const adjustedOrders = sRow?.adjusted_orders ?? 0;
     const activeOrders = sRow?.active_orders ?? 0;
     const activeRevenue = Number.parseFloat(sRow?.active_revenue ?? "0") || 0;
     const cancelledOrders = sRow?.cancelled_orders ?? 0;
@@ -359,6 +366,7 @@ export async function GET(request: NextRequest) {
           completedOrders,
           averageOrderValue,
           completedDiscount,
+          adjustedOrders,
           compedCount,
           compedValue,
           activeOrders,

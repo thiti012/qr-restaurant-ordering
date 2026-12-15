@@ -5,10 +5,10 @@ import {
   Award,
   Banknote,
   BarChart3,
-  Gift,
   Receipt,
   RefreshCw,
   ShoppingBag,
+  SlidersHorizontal,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
@@ -44,6 +44,7 @@ interface AnalyticsPayload {
     completedOrders: number;
     averageOrderValue: number;
     completedDiscount: number;
+    adjustedOrders?: number;
     compedCount: number;
     compedValue: number;
     activeOrders: number;
@@ -364,18 +365,17 @@ export function AnalyticsDashboardClient() {
 
             <div className="rounded-2xl border border-[#e8ded1] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-xs font-semibold text-[#685d54]">
-                <span>ส่วนลด / แถมฟรี (แก้ไขบิล)</span>
-                <Gift className="h-4 w-4 text-[#c84b31]" />
+                <span>ส่วนลด &amp; บิลที่แก้ไข</span>
+                <SlidersHorizontal className="h-4 w-4 text-[#c84b31]" />
               </div>
               <p className="mt-2 text-3xl font-bold text-[#c84b31] tabular-nums">
-                {formatBaht(
-                  data.summary.completedDiscount + data.summary.compedValue,
-                  symbol,
-                )}
+                {formatBaht(data.summary.completedDiscount, symbol)}
               </p>
               <p className="mt-2 text-[11px] text-[#685d54] tabular-nums">
-                ลดท้ายบิล {formatBaht(data.summary.completedDiscount, symbol)} •
-                แถมฟรี {data.summary.compedCount} รายการ
+                แก้ไขบิลแล้ว {data.summary.adjustedOrders ?? 0} บิล
+                {data.summary.compedCount > 0
+                  ? ` • ฟรีเดิม ${data.summary.compedCount}`
+                  : ""}
               </p>
             </div>
           </div>

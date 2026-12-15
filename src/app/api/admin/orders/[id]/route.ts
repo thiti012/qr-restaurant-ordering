@@ -336,7 +336,10 @@ export async function PUT(
           );
         }
 
-        const unitSatang = toSatang(prev.unitPriceSnapshot);
+        const unitSatang =
+          item.unitPriceOverride != null
+            ? toSatang(item.unitPriceOverride)
+            : toSatang(prev.unitPriceSnapshot);
         const lineTotalSatang = item.isComped
           ? 0
           : unitSatang * item.quantity;
@@ -349,7 +352,7 @@ export async function PUT(
           itemNameEnSnapshot: prev.itemNameEnSnapshot ?? null,
           basePriceSnapshot: prev.basePriceSnapshot,
           optionsTotalSnapshot: prev.optionsTotalSnapshot,
-          unitPriceSnapshot: prev.unitPriceSnapshot,
+          unitPriceSnapshot: toDecimalString(unitSatang),
           quantity: item.quantity,
           lineTotalSatang,
           lineTotal: toDecimalString(lineTotalSatang),
@@ -450,7 +453,11 @@ export async function PUT(
         }
 
         const baseSatang = toSatang(dbItem.basePrice);
-        const unitSatang = baseSatang + optionsTotalSatang;
+        const calculatedUnitSatang = baseSatang + optionsTotalSatang;
+        const unitSatang =
+          item.unitPriceOverride != null
+            ? toSatang(item.unitPriceOverride)
+            : calculatedUnitSatang;
         const lineTotalSatang = item.isComped
           ? 0
           : unitSatang * item.quantity;

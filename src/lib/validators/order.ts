@@ -88,9 +88,18 @@ const billItemBaseFields = {
     .optional(),
 };
 
+const optionalUnitPriceOverride = z
+  .number()
+  .finite("ราคาไม่ถูกต้อง")
+  .min(0, "ราคาต้องไม่ติดลบ")
+  .max(100000, "ราคาสูงเกินไป")
+  .nullable()
+  .optional();
+
 export const adminBillExistingItemSchema = z.object({
   kind: z.literal("existing"),
   orderItemId: z.string().uuid("รหัสรายการเดิมไม่ถูกต้อง"),
+  unitPriceOverride: optionalUnitPriceOverride,
   ...billItemBaseFields,
 });
 
@@ -101,6 +110,7 @@ export const adminBillMenuItemSchema = z.object({
     .array(z.string().uuid("รหัสตัวเลือกไม่ถูกต้อง"))
     .max(30)
     .default([]),
+  unitPriceOverride: optionalUnitPriceOverride,
   ...billItemBaseFields,
 });
 

@@ -69,9 +69,43 @@ function pickDefaultOptionValueIds(
   return { optionValueIds, extraUnitPrice };
 }
 
+function pickAlternateOptionValueIds(
+  item: NonNullable<Awaited<ReturnType<typeof getPublicMenuBySlug>>>["items"][number],
+  currentIds: string[],
+): string[] {
+  const currentSet = new Set(currentIds);
+  const nextIds: string[] = [];
+
+  for (const opt of item.options) {
+    const availableValues = opt.values.filter((v) => v.isAvailable !== false);
+    if (availableValues.length === 0) continue;
+
+    const minNeeded = opt.isRequired ? Math.max(1, opt.minSelect ?? 1) : (opt.minSelect ?? 0);
+    if (minNeeded === 0) continue;
+
+    const alternate = availableValues.find((v) => !currentSet.has(v.id));
+    if (alternate && opt.selectionType === "single") {
+      nextIds.push(alternate.id);
+    } else {
+      const defaults = availableValues.filter((v) => currentSet.has(v.id));
+      for (const v of [...defaults, ...availableValues]) {
+        if (!nextIds.includes(v.id)) {
+          nextIds.push(v.id);
+        }
+        if (nextIds.filter((id) => opt.values.some((ov) => ov.id === id)).length >= minNeeded) {
+          break;
+        }
+      }
+    }
+  }
+
+  return nextIds;
+}
+
 async function createPublicOrder(params: {
   menuItemId: string;
   optionValueIds: string[];
+  quantity?: number;
   tableNumber: string;
   customerName: string;
 }) {
@@ -91,7 +125,7 @@ async function createPublicOrder(params: {
         items: [
           {
             menuItemId: params.menuItemId,
-            quantity: 1,
+            quantity: params.quantity ?? 1,
             optionValueIds: params.optionValueIds,
           },
         ],
@@ -124,20 +158,25 @@ describe("Order bill finalization & analytics API", () => {
     await pool.end();
   });
 
-  it("supports bill finalization, comps, RBAC, and completed-only analytics", async () => {
+  it("supports bill item option/price edits, splitting, RBAC, and adjustedOrders analytics", async () => {
     const menu = await getPublicMenuBySlug(TEST_SLUG);
     expect(menu).not.toBeNull();
     const availableItems = menu!.items.filter((i) => i.isAvailable);
     expect(availableItems.length).toBeGreaterThanOrEqual(2);
 
     const mainItem =
-      availableItems.find((i) => i.name.includes("น้ำเงี้ยว")) ??
+      availableItems.find((i) => i.name.includes("น้ำเงี้ยว") && i.options.length > 0) ??
+      availableItems.find((i) => i.options.length > 0) ??
       availableItems[0];
     const secondItem =
       availableItems.find((i) => i.id !== mainItem.id && i.options.length === 0) ??
       availableItems.find((i) => i.id !== mainItem.id)!;
 
     const mainPick = pickDefaultOptionValueIds(mainItem);
+    const altMainOptionIds = pickAlternateOptionValueIds(
+      mainItem,
+      mainPick.optionValueIds,
+    );
     const secondPick = pickDefaultOptionValueIds(secondItem);
     const secondExpectedUnitPrice =
       Number(secondItem.basePrice) + secondPick.extraUnitPrice;
@@ -151,10 +190,11 @@ describe("Order bill finalization & analytics API", () => {
     expect(baselineRes.status).toBe(200);
     const baseline = await baselineRes.json();
 
-    // Create 3 test orders: orderA (completed via bill modal), orderB (cancelled), orderC (pending)
+    // Create 3 test orders: orderA (qty 2 for split/edit), orderB (cancelled), orderC (pending)
     const orderA = await createPublicOrder({
       menuItemId: mainItem.id,
       optionValueIds: mainPick.optionValueIds,
+      quantity: 2,
       tableNumber: "T1",
       customerName: "ลูกค้าทดสอบ A",
     });
@@ -172,9 +212,15 @@ describe("Order bill finalization & analytics API", () => {
     });
 
     const firstExistingItem = orderA.items[0];
+    expect(firstExistingItem.quantity).toBe(2);
     expect(firstExistingItem.unitPriceSnapshot).toBeGreaterThan(0);
 
-    // 1) Staff closes active orderA via PUT: comp existing item, add menu item, add custom item, apply discount 10
+    const splitEditedUnitPrice = Math.max(
+      10,
+      Number((firstExistingItem.unitPriceSnapshot - 10).toFixed(2)),
+    );
+
+    // 1) Staff closes active orderA via PUT: split 2 dishes into 1 unchanged + 1 edited (option swap + unitPriceOverride), add menu item, add custom item, discount 10
     const staffCloseReq = new NextRequest(
       `http://localhost:3000/api/admin/orders/${orderA.id}`,
       {
@@ -189,8 +235,16 @@ describe("Order bill finalization & analytics API", () => {
               kind: "existing",
               orderItemId: firstExistingItem.id,
               quantity: 1,
-              isComped: true,
-              compReason: "ทำผิดเมนู",
+              isComped: false,
+            },
+            {
+              kind: "menu",
+              menuItemId: mainItem.id,
+              optionValueIds: altMainOptionIds,
+              unitPriceOverride: splitEditedUnitPrice,
+              quantity: 1,
+              isComped: false,
+              specialInstructions: "ไม่ได้เพิ่มไข่ดาว",
             },
             {
               kind: "menu",
@@ -208,7 +262,7 @@ describe("Order bill finalization & analytics API", () => {
             },
           ],
           discountAmount: 10,
-          adjustmentNote: "เพิ่มเครื่องดื่มและยกเว้นรายการที่ทำผิด",
+          adjustmentNote: "แยกแก้ 1 จานที่ลืมใส่ไข่ดาว + เพิ่มเครื่องดื่ม",
           completeOrder: true,
         }),
       },
@@ -223,17 +277,29 @@ describe("Order bill finalization & analytics API", () => {
     expect(closedOrder.status).toBe("completed");
     expect(closedOrder.adjustedByName).toBeTruthy();
     expect(closedOrder.adjustedAt).toBeTruthy();
-    expect(closedOrder.adjustmentNote).toBe("เพิ่มเครื่องดื่มและยกเว้นรายการที่ทำผิด");
-    expect(closedOrder.lineNotifyAttempts).toBe(orderA.lineNotifyAttempts);
-    expect(closedOrder.items).toHaveLength(3);
-
-    const compedItem = closedOrder.items.find(
-      (i: { isComped: boolean }) => i.isComped,
+    expect(closedOrder.adjustmentNote).toBe(
+      "แยกแก้ 1 จานที่ลืมใส่ไข่ดาว + เพิ่มเครื่องดื่ม",
     );
-    expect(compedItem).toBeDefined();
-    expect(compedItem.unitPriceSnapshot).toBe(firstExistingItem.unitPriceSnapshot);
-    expect(compedItem.lineTotal).toBe(0);
-    expect(compedItem.compReason).toBe("ทำผิดเมนู");
+    expect(closedOrder.lineNotifyAttempts).toBe(orderA.lineNotifyAttempts);
+    expect(closedOrder.items).toHaveLength(4);
+
+    const unchangedItem = closedOrder.items.find(
+      (i: { itemNameSnapshot: string; specialInstructions: string | null }) =>
+        i.itemNameSnapshot === mainItem.name && !i.specialInstructions,
+    );
+    expect(unchangedItem).toBeDefined();
+    expect(unchangedItem.unitPriceSnapshot).toBe(
+      firstExistingItem.unitPriceSnapshot,
+    );
+    expect(unchangedItem.lineTotal).toBe(firstExistingItem.unitPriceSnapshot);
+
+    const splitEditedItem = closedOrder.items.find(
+      (i: { specialInstructions: string | null }) =>
+        i.specialInstructions === "ไม่ได้เพิ่มไข่ดาว",
+    );
+    expect(splitEditedItem).toBeDefined();
+    expect(splitEditedItem.unitPriceSnapshot).toBe(splitEditedUnitPrice);
+    expect(splitEditedItem.lineTotal).toBe(splitEditedUnitPrice);
 
     const customItem = closedOrder.items.find(
       (i: { itemNameSnapshot: string }) => i.itemNameSnapshot === "น้ำแข็งเปล่า",
@@ -243,13 +309,18 @@ describe("Order bill finalization & analytics API", () => {
     expect(customItem.quantity).toBe(2);
     expect(customItem.lineTotal).toBe(10);
 
-    const expectedSubtotalAfterComp = Number(
-      (secondExpectedUnitPrice + 10).toFixed(2),
+    const expectedSubtotalAfterSplit = Number(
+      (
+        firstExistingItem.unitPriceSnapshot +
+        splitEditedUnitPrice +
+        secondExpectedUnitPrice +
+        10
+      ).toFixed(2),
     );
     const expectedFinalTotal = Number(
-      Math.max(0, expectedSubtotalAfterComp - 10).toFixed(2),
+      Math.max(0, expectedSubtotalAfterSplit - 10).toFixed(2),
     );
-    expect(closedOrder.subtotalAmount).toBe(expectedSubtotalAfterComp);
+    expect(closedOrder.subtotalAmount).toBe(expectedSubtotalAfterSplit);
     expect(closedOrder.discountAmount).toBe(10);
     expect(closedOrder.totalAmount).toBe(expectedFinalTotal);
 
@@ -265,7 +336,7 @@ describe("Order bill finalization & analytics API", () => {
           items: [
             {
               kind: "existing",
-              orderItemId: compedItem.id,
+              orderItemId: unchangedItem.id,
               quantity: 1,
               isComped: false,
             },
@@ -278,14 +349,19 @@ describe("Order bill finalization & analytics API", () => {
     );
     expect(staffRetryRes.status).toBe(403);
 
-    // 3) Owner edits completed orderA retroactively: un-comp restores full unit price cleanly
+    // 3) Owner edits completed orderA retroactively with unitPriceOverride on existing item, then restores it
     const addedMenuOrderItem = closedOrder.items.find(
-      (i: { isComped: boolean; itemNameSnapshot: string }) =>
-        !i.isComped && i.itemNameSnapshot !== "น้ำแข็งเปล่า",
+      (i: { id: string; itemNameSnapshot: string }) =>
+        i.itemNameSnapshot === secondItem.name &&
+        i.id !== unchangedItem.id &&
+        i.id !== splitEditedItem.id,
     );
     expect(addedMenuOrderItem).toBeDefined();
 
-    const ownerUncompRes = await putAdminOrder(
+    const bumpedUnitPrice = Number(
+      (firstExistingItem.unitPriceSnapshot + 15).toFixed(2),
+    );
+    const ownerOverrideRes = await putAdminOrder(
       new NextRequest(`http://localhost:3000/api/admin/orders/${orderA.id}`, {
         method: "PUT",
         headers: {
@@ -296,10 +372,17 @@ describe("Order bill finalization & analytics API", () => {
           items: [
             {
               kind: "existing",
-              orderItemId: compedItem.id,
+              orderItemId: unchangedItem.id,
+              unitPriceOverride: bumpedUnitPrice,
               quantity: 1,
               isComped: false,
-              compReason: null,
+              specialInstructions: "เพิ่มพิเศษหน้าร้าน",
+            },
+            {
+              kind: "existing",
+              orderItemId: splitEditedItem.id,
+              quantity: 1,
+              isComped: false,
             },
             {
               kind: "existing",
@@ -315,40 +398,44 @@ describe("Order bill finalization & analytics API", () => {
             },
           ],
           discountAmount: 10,
-          adjustmentNote: "คืนราคาปกติชั่วคราว",
+          adjustmentNote: "ปรับราคาเพิ่มพิเศษย้อนหลัง",
           completeOrder: false,
         }),
       }),
       { params: Promise.resolve({ id: orderA.id }) },
     );
-    expect(ownerUncompRes.status).toBe(200);
-    const uncompedOrder = (await ownerUncompRes.json()).order;
-    const restoredItem = uncompedOrder.items.find(
-      (i: { itemNameSnapshot: string }) =>
-        i.itemNameSnapshot === compedItem.itemNameSnapshot,
+    expect(ownerOverrideRes.status).toBe(200);
+    const overriddenOrder = (await ownerOverrideRes.json()).order;
+    const bumpedItem = overriddenOrder.items.find(
+      (i: { specialInstructions: string | null }) =>
+        i.specialInstructions === "เพิ่มพิเศษหน้าร้าน",
     );
-    expect(restoredItem).toBeDefined();
-    expect(restoredItem.isComped).toBe(false);
-    expect(restoredItem.lineTotal).toBe(firstExistingItem.unitPriceSnapshot);
-    expect(uncompedOrder.subtotalAmount).toBe(
-      Number(
-        (firstExistingItem.unitPriceSnapshot + expectedSubtotalAfterComp).toFixed(2),
-      ),
+    expect(bumpedItem).toBeDefined();
+    expect(bumpedItem.unitPriceSnapshot).toBe(bumpedUnitPrice);
+    expect(bumpedItem.lineTotal).toBe(bumpedUnitPrice);
+    expect(overriddenOrder.subtotalAmount).toBe(
+      Number((expectedSubtotalAfterSplit + 15).toFixed(2)),
     );
 
-    // Toggle back to comped for analytics assertions
-    const uncompedAddedMenu = uncompedOrder.items.find(
-      (i: { itemNameSnapshot: string }) =>
-        i.itemNameSnapshot === addedMenuOrderItem.itemNameSnapshot,
+    // Restore original price via unitPriceOverride for analytics assertions
+    const nextSplitItem = overriddenOrder.items.find(
+      (i: { specialInstructions: string | null }) =>
+        i.specialInstructions === "ไม่ได้เพิ่มไข่ดาว",
     );
-    const uncompedCustomItem = uncompedOrder.items.find(
-      (i: { itemNameSnapshot: string }) =>
-        i.itemNameSnapshot === "น้ำแข็งเปล่า",
+    const nextAddedMenu = overriddenOrder.items.find(
+      (i: { itemNameSnapshot: string; id: string }) =>
+        i.itemNameSnapshot === secondItem.name &&
+        i.id !== bumpedItem.id &&
+        i.id !== nextSplitItem.id,
     );
-    expect(uncompedAddedMenu).toBeDefined();
-    expect(uncompedCustomItem).toBeDefined();
+    const nextCustomItem = overriddenOrder.items.find(
+      (i: { itemNameSnapshot: string }) => i.itemNameSnapshot === "น้ำแข็งเปล่า",
+    );
+    expect(nextSplitItem).toBeDefined();
+    expect(nextAddedMenu).toBeDefined();
+    expect(nextCustomItem).toBeDefined();
 
-    const ownerRecompRes = await putAdminOrder(
+    const ownerRestoreRes = await putAdminOrder(
       new NextRequest(`http://localhost:3000/api/admin/orders/${orderA.id}`, {
         method: "PUT",
         headers: {
@@ -359,34 +446,41 @@ describe("Order bill finalization & analytics API", () => {
           items: [
             {
               kind: "existing",
-              orderItemId: restoredItem.id,
+              orderItemId: bumpedItem.id,
+              unitPriceOverride: firstExistingItem.unitPriceSnapshot,
               quantity: 1,
-              isComped: true,
-              compReason: "ทำผิดเมนู",
+              isComped: false,
+              specialInstructions: null,
             },
             {
               kind: "existing",
-              orderItemId: uncompedAddedMenu.id,
+              orderItemId: nextSplitItem.id,
               quantity: 1,
               isComped: false,
             },
             {
               kind: "existing",
-              orderItemId: uncompedCustomItem.id,
+              orderItemId: nextAddedMenu.id,
+              quantity: 1,
+              isComped: false,
+            },
+            {
+              kind: "existing",
+              orderItemId: nextCustomItem.id,
               quantity: 2,
               isComped: false,
             },
           ],
           discountAmount: 10,
-          adjustmentNote: "เพิ่มเครื่องดื่มและยกเว้นรายการที่ทำผิด",
+          adjustmentNote: "แยกแก้ 1 จานที่ลืมใส่ไข่ดาว + เพิ่มเครื่องดื่ม",
           completeOrder: false,
         }),
       }),
       { params: Promise.resolve({ id: orderA.id }) },
     );
-    expect(ownerRecompRes.status).toBe(200);
-    const recompedOrder = (await ownerRecompRes.json()).order;
-    expect(recompedOrder.totalAmount).toBe(expectedFinalTotal);
+    expect(ownerRestoreRes.status).toBe(200);
+    const restoredOrder = (await ownerRestoreRes.json()).order;
+    expect(restoredOrder.totalAmount).toBe(expectedFinalTotal);
 
     // 4) Cancel orderB via PATCH and verify PUT on cancelled order returns 400
     const cancelRes = await patchAdminOrder(
@@ -429,7 +523,7 @@ describe("Order bill finalization & analytics API", () => {
     // Ensure orderC remains pending (active)
     expect(orderC.status).toBe("pending");
 
-    // 5) Analytics endpoint auth, RBAC, and calculations
+    // 5) Analytics endpoint auth, RBAC, and adjustedOrders calculations
     const unauthAnalyticsRes = await getAnalytics(
       new NextRequest("http://localhost:3000/api/admin/analytics?range=today"),
     );
@@ -456,17 +550,15 @@ describe("Order bill finalization & analytics API", () => {
     expect(analytics.summary.completedOrders).toBe(
       baseline.summary.completedOrders + 1,
     );
+    expect(analytics.summary.adjustedOrders).toBe(
+      baseline.summary.adjustedOrders + 1,
+    );
     expect(analytics.summary.completedRevenue).toBeCloseTo(
       baseline.summary.completedRevenue + expectedFinalTotal,
       2,
     );
     expect(analytics.summary.completedDiscount).toBeCloseTo(
       baseline.summary.completedDiscount + 10,
-      2,
-    );
-    expect(analytics.summary.compedCount).toBe(baseline.summary.compedCount + 1);
-    expect(analytics.summary.compedValue).toBeCloseTo(
-      baseline.summary.compedValue + firstExistingItem.unitPriceSnapshot,
       2,
     );
     expect(analytics.summary.activeOrders).toBe(baseline.summary.activeOrders + 1);

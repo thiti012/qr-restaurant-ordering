@@ -14,6 +14,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@netlify/blobs": "^11.1.13",
     "@supabase/supabase-js": "^2.120.0",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.4",

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getStore } from "@netlify/blobs";
 import { createClient } from "@supabase/supabase-js";
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -50,7 +51,7 @@ export async function uploadImageBuffer(params: {
   buffer: Buffer;
   mimeType: string;
   folder?: string;
-}): Promise<{ url: string; storage: "supabase" | "local" }> {
+}): Promise<{ url: string; storage: "supabase" | "blobs" | "local" }> {
   const { buffer, mimeType, folder = "menu" } = params;
 
   const ext = ALLOWED_MIME_EXTENSIONS[mimeType];
@@ -104,6 +105,14 @@ export async function uploadImageBuffer(params: {
 
     const { data } = supabase.storage.from(bucket).getPublicUrl(objectPath);
     return { url: data.publicUrl, storage: "supabase" };
+  }
+
+  if (process.env.NETLIFY || process.env.NETLIFY_BLOBS_CONTEXT) {
+    const store = getStore("uploads");
+    await store.set(filename, buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer, {
+      metadata: { contentType: mimeType },
+    });
+    return { url: `/api/uploads/${filename}`, storage: "blobs" };
   }
 
   const dir = getLocalUploadsDir();

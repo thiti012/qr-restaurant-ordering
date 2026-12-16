@@ -288,7 +288,14 @@ export default function AdminOrdersPage() {
               <article
                 key={order.id}
                 data-testid={`admin-order-${order.orderNumber}`}
-                className="flex flex-col justify-between rounded-2xl border border-[#e8ded1] bg-white p-4 shadow-sm"
+                data-open={
+                  order.status !== "completed" && order.status !== "cancelled"
+                }
+                className={`flex flex-col justify-between rounded-2xl border p-4 shadow-sm ${
+                  order.status !== "completed" && order.status !== "cancelled"
+                    ? "border-emerald-300 bg-emerald-50"
+                    : "border-[#e8ded1] bg-white"
+                }`}
               >
                 <div>
                   <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#e8ded1] pb-3">

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getStore } from "@netlify/blobs";
 import { NextResponse } from "next/server";
 import { getLocalUploadsDir } from "@/lib/storage";
 
@@ -36,6 +37,26 @@ export async function GET(
   const contentType = CONTENT_TYPES[ext];
   if (!contentType) {
     return NextResponse.json({ error: "Unsupported file" }, { status: 400 });
+  }
+
+  if (process.env.NETLIFY || process.env.NETLIFY_BLOBS_CONTEXT) {
+    try {
+      const data = await getStore("uploads").get(filename, {
+        type: "arrayBuffer",
+      });
+      if (data) {
+        return new NextResponse(data, {
+          status: 200,
+          headers: {
+            "Content-Type": contentType,
+            "Cache-Control": "public, max-age=31536000, immutable",
+          },
+        });
+      }
+    } catch (error) {
+      console.error("blob read failed:", error);
+    }
+    return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
 
   const filePath = path.join(getLocalUploadsDir(), filename);

@@ -118,7 +118,7 @@ export function CategoryDetailClient({
             </Link>
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4">
             {categoryItems.map((item) => (
               <MenuCard
                 key={item.id}

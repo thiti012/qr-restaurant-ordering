@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, UtensilsCrossed } from "lucide-react";
 import {
   CUSTOMER_TEXT,
   localizeOptionalText,
@@ -25,6 +26,7 @@ export function MenuCard({
   const { locale } = useLanguage();
   const t = CUSTOMER_TEXT[locale];
   const hasOptions = item.options.length > 0;
+  const [imgFailed, setImgFailed] = useState(false);
 
   const displayName = localizeText(item.name, item.nameEn, locale);
   const displayDescription = localizeOptionalText(
@@ -32,39 +34,39 @@ export function MenuCard({
     item.descriptionEn,
     locale,
   );
+  const showImage = Boolean(item.imageUrl) && !imgFailed;
 
   if (!item.isAvailable) {
     return (
-      <div className="flex items-center justify-between gap-3.5 rounded-xl border border-[#e8ded1]/80 bg-white/60 p-3.5 opacity-60">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-[15px] font-bold text-[#1f1a17]">
-              {displayName}
-            </h3>
-            <span className="shrink-0 rounded bg-[#e8ded1] px-1.5 py-0.5 text-[10px] font-semibold text-[#685d54]">
-              {t.soldOut}
-            </span>
-          </div>
-          {displayDescription && (
-            <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
-              {displayDescription}
-            </p>
-          )}
-          <p className="mt-2 text-sm font-semibold text-[#685d54] tabular-nums">
-            {formatBaht(item.basePrice, currencySymbol)}
-          </p>
-        </div>
-
-        {item.imageUrl ? (
-          <div className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg bg-[#f3ece1]">
+      <div className="flex flex-col overflow-hidden rounded-2xl border border-[#e8ded1]/80 bg-white/70 opacity-70">
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f3ece1]">
+          {showImage ? (
             <img
-              src={item.imageUrl}
+              src={item.imageUrl!}
               alt={displayName}
+              onError={() => setImgFailed(true)}
               className="h-full w-full object-cover grayscale"
               loading="lazy"
             />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-[#685d54]/35">
+              <UtensilsCrossed className="h-7 w-7" />
+            </div>
+          )}
+          <div className="absolute inset-0 flex items-center justify-center bg-[#1f1a17]/35">
+            <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-[#1f1a17] shadow-sm">
+              {t.soldOut}
+            </span>
           </div>
-        ) : null}
+        </div>
+        <div className="flex flex-1 flex-col justify-between p-3">
+          <h3 className="line-clamp-2 text-sm font-bold leading-snug text-[#1f1a17] sm:text-[15px]">
+            {displayName}
+          </h3>
+          <p className="mt-1.5 text-sm font-semibold text-[#685d54] tabular-nums">
+            {formatBaht(item.basePrice, currencySymbol)}
+          </p>
+        </div>
       </div>
     );
   }
@@ -87,22 +89,45 @@ export function MenuCard({
         }
       }}
       data-testid={`menu-card-${item.id}`}
-      className="group flex items-stretch justify-between gap-3.5 rounded-xl border border-[#e8ded1] bg-white p-3.5 transition hover:border-[#c84b31]/50 hover:shadow-[0_2px_12px_rgba(31,26,23,0.06)] active:scale-[0.99]"
+      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e8ded1] bg-white shadow-[0_1px_8px_rgba(31,26,23,0.04)] transition hover:border-[#c84b31]/50 hover:shadow-[0_6px_18px_rgba(31,26,23,0.08)] active:scale-[0.98]"
     >
-      <div className="flex min-w-0 flex-1 flex-col justify-between">
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f3ece1]">
+        {showImage ? (
+          <img
+            src={item.imageUrl!}
+            alt={displayName}
+            onError={() => setImgFailed(true)}
+            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
+            loading="lazy"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-[#685d54]/35">
+            <UtensilsCrossed className="h-7 w-7" />
+          </div>
+        )}
+
+        <span
+          aria-hidden="true"
+          className="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-[#c84b31] shadow-md ring-1 ring-black/5 transition group-hover:bg-[#c84b31] group-hover:text-white"
+        >
+          <Plus className="h-4 w-4 stroke-[2.5]" />
+        </span>
+      </div>
+
+      <div className="flex flex-1 flex-col justify-between p-3">
         <div>
-          <h3 className="text-[15px] font-bold leading-snug text-[#1f1a17] group-hover:text-[#c84b31]">
+          <h3 className="line-clamp-2 text-sm font-bold leading-snug text-[#1f1a17] group-hover:text-[#c84b31] sm:text-[15px]">
             {displayName}
           </h3>
           {displayDescription && (
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
+            <p className="mt-1 line-clamp-1 text-[11px] leading-relaxed text-[#685d54] sm:text-xs">
               {displayDescription}
             </p>
           )}
         </div>
 
-        <div className="mt-2.5 flex items-baseline gap-1.5">
-          <span className="text-[15px] font-bold text-[#c84b31] tabular-nums">
+        <div className="mt-2 flex items-baseline gap-1">
+          <span className="text-[15px] font-bold text-[#c84b31] tabular-nums sm:text-base">
             {formatBaht(item.basePrice, currencySymbol)}
           </span>
           {hasOptions && (
@@ -112,32 +137,6 @@ export function MenuCard({
           )}
         </div>
       </div>
-
-      {item.imageUrl ? (
-        <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-[#f3ece1]">
-          <img
-            src={item.imageUrl}
-            alt={displayName}
-            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
-            loading="lazy"
-          />
-          <span
-            aria-hidden="true"
-            className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#c84b31] shadow-sm ring-1 ring-black/5 transition group-hover:bg-[#c84b31] group-hover:text-white"
-          >
-            <Plus className="h-4 w-4 stroke-[2.5]" />
-          </span>
-        </div>
-      ) : (
-        <div className="flex shrink-0 items-end">
-          <span
-            aria-hidden="true"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#faf7f2] text-[#c84b31] ring-1 ring-[#e8ded1] transition group-hover:bg-[#c84b31] group-hover:text-white group-hover:ring-[#c84b31]"
-          >
-            <Plus className="h-4 w-4 stroke-[2.5]" />
-          </span>
-        </div>
-      )}
     </Link>
   );
 }

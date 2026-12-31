@@ -231,7 +231,7 @@ export function MenuCatalogClient({ data }: { data: PublicMenuPayload }) {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                  <div className="grid grid-cols-2 gap-3 sm:gap-4">
                     {catItems.map((item) => (
                       <MenuCard
                         key={item.id}

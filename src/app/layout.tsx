@@ -17,9 +17,9 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "โบแบมก๋วยเตี๋ยวเรือ | สั่งอาหารผ่าน QR",
+  title: "ระบบสั่งอาหาร QR Code | ร้านขนมจีนบ้านเรา",
   description:
-    "เมนูอาหารออนไลน์ โบแบมก๋วยเตี๋ยวเรือ ก๋วยเตี๋ยวเรือและอาหารตามสั่ง สั่งง่ายผ่านมือถือ",
+    "สแกน QR Code เพื่อดูเมนู ปรับแต่งรายการอาหาร และสั่งอาหารได้อย่างสะดวกรวดเร็ว",
 };
 
 export default function RootLayout({
@@ -32,7 +32,7 @@ export default function RootLayout({
       lang="th"
       className={`${notoSansThai.variable} ${plusJakarta.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#faf7f2] text-[#1e1a17]">
+      <body className="min-h-full flex flex-col bg-[#faf7f2] text-[#1f1a17]">
         {children}
       </body>
     </html>

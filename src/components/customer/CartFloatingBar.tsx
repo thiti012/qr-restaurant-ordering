@@ -21,13 +21,13 @@ export function CartFloatingBar({
   if (!hydrated || itemCount === 0) return null;
 
   return (
-    <div className="mobile-sticky-cta-bar fixed inset-x-0 bottom-0 z-40 border-t border-[#e8dfd3] bg-[#faf7f2] px-4 py-3">
+    <div className="mobile-sticky-cta-bar fixed inset-x-0 bottom-0 z-40 border-t border-[#e8ded1] bg-[#faf7f2]/95 px-4 py-3 backdrop-blur-md">
       <div className="mx-auto max-w-2xl">
         <Link
           href={`/r/${slug}/cart`}
           prefetch={true}
           id="floating-cart-button"
-          className="flex items-center justify-between rounded-2xl bg-[#9e2a2b] px-4 py-3.5 text-white shadow-md transition-colors hover:bg-[#7f2021] active:scale-[0.99]"
+          className="flex items-center justify-between rounded-2xl bg-[#c84b31] px-4 py-3.5 text-white shadow-lg transition hover:bg-[#ad3c24] active:scale-[0.99]"
         >
           <div className="flex items-center gap-3">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/20">

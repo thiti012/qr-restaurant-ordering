@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Plus, SlidersHorizontal } from "lucide-react";
+import { Plus } from "lucide-react";
 import {
   CUSTOMER_TEXT,
   localizeOptionalText,
@@ -35,40 +35,36 @@ export function MenuCard({
 
   if (!item.isAvailable) {
     return (
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-[#e8ded1] bg-white/75 opacity-75">
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f3ece1]">
-          {item.imageUrl ? (
+      <div className="flex items-center justify-between gap-3.5 rounded-xl border border-[#e8ded1]/80 bg-white/60 p-3.5 opacity-60">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <h3 className="truncate text-[15px] font-bold text-[#1f1a17]">
+              {displayName}
+            </h3>
+            <span className="shrink-0 rounded bg-[#e8ded1] px-1.5 py-0.5 text-[10px] font-semibold text-[#685d54]">
+              {t.soldOut}
+            </span>
+          </div>
+          {displayDescription && (
+            <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
+              {displayDescription}
+            </p>
+          )}
+          <p className="mt-2 text-sm font-semibold text-[#685d54] tabular-nums">
+            {formatBaht(item.basePrice, currencySymbol)}
+          </p>
+        </div>
+
+        {item.imageUrl ? (
+          <div className="relative h-22 w-22 shrink-0 overflow-hidden rounded-lg bg-[#f3ece1]">
             <img
               src={item.imageUrl}
               alt={displayName}
               className="h-full w-full object-cover grayscale"
               loading="lazy"
             />
-          ) : null}
-          <div className="absolute inset-0 flex items-center justify-center bg-[#1f1a17]/45">
-            <span className="rounded-full bg-white/95 px-3.5 py-1.5 text-xs font-bold text-[#1f1a17] shadow-sm">
-              {t.soldOut}
-            </span>
           </div>
-        </div>
-        <div className="flex flex-1 flex-col justify-between p-4">
-          <div>
-            <h3 className="text-base font-bold text-[#1f1a17]">{displayName}</h3>
-            {displayDescription && (
-              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
-                {displayDescription}
-              </p>
-            )}
-          </div>
-          <div className="mt-3 flex items-center justify-between">
-            <span className="text-base font-bold text-[#685d54] tabular-nums">
-              {formatBaht(item.basePrice, currencySymbol)}
-            </span>
-            <span className="text-xs font-medium text-[#685d54]">
-              {t.unavailable}
-            </span>
-          </div>
-        </div>
+        ) : null}
       </div>
     );
   }
@@ -91,60 +87,57 @@ export function MenuCard({
         }
       }}
       data-testid={`menu-card-${item.id}`}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-[#e8ded1] bg-white shadow-[0_2px_10px_rgba(31,26,23,0.04)] transition hover:border-[#c84b31]/50 hover:shadow-[0_6px_20px_rgba(31,26,23,0.08)] active:scale-[0.99]"
+      className="group flex items-stretch justify-between gap-3.5 rounded-xl border border-[#e8ded1] bg-white p-3.5 transition hover:border-[#c84b31]/50 hover:shadow-[0_2px_12px_rgba(31,26,23,0.06)] active:scale-[0.99]"
     >
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f3ece1]">
-        {item.imageUrl ? (
-          <img
-            src={item.imageUrl}
-            alt={displayName}
-            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-            loading="lazy"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-sm text-[#685d54]">
-            {t.noImage}
-          </div>
-        )}
-
-        {hasOptions && (
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-[#1f1a17]/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
-            <SlidersHorizontal className="h-3 w-3" />
-            {t.customizable}
-          </span>
-        )}
-      </div>
-
-      <div className="flex flex-1 flex-col justify-between p-4">
+      <div className="flex min-w-0 flex-1 flex-col justify-between">
         <div>
-          <h3 className="text-base font-bold leading-snug text-[#1f1a17] group-hover:text-[#c84b31]">
+          <h3 className="text-[15px] font-bold leading-snug text-[#1f1a17] group-hover:text-[#c84b31]">
             {displayName}
           </h3>
           {displayDescription && (
-            <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#685d54]">
               {displayDescription}
             </p>
           )}
         </div>
 
-        <div className="mt-4 flex items-center justify-between gap-2">
-          <div>
-            <span className="text-lg font-bold text-[#c84b31] tabular-nums">
-              {formatBaht(item.basePrice, currencySymbol)}
-            </span>
-            {hasOptions && (
-              <span className="ml-1 text-[11px] text-[#685d54]">
-                {t.startingFrom}
-              </span>
-            )}
-          </div>
-
-          <span className="inline-flex h-9 items-center gap-1 rounded-xl bg-[#c84b31] px-3 text-xs font-bold text-white transition group-hover:bg-[#ad3c24]">
-            <Plus className="h-3.5 w-3.5" />
-            {t.orderNow}
+        <div className="mt-2.5 flex items-baseline gap-1.5">
+          <span className="text-[15px] font-bold text-[#c84b31] tabular-nums">
+            {formatBaht(item.basePrice, currencySymbol)}
           </span>
+          {hasOptions && (
+            <span className="text-[11px] text-[#685d54]">
+              {t.startingFrom}
+            </span>
+          )}
         </div>
       </div>
+
+      {item.imageUrl ? (
+        <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-[#f3ece1]">
+          <img
+            src={item.imageUrl}
+            alt={displayName}
+            className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.04]"
+            loading="lazy"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#c84b31] shadow-sm ring-1 ring-black/5 transition group-hover:bg-[#c84b31] group-hover:text-white"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+          </span>
+        </div>
+      ) : (
+        <div className="flex shrink-0 items-end">
+          <span
+            aria-hidden="true"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#faf7f2] text-[#c84b31] ring-1 ring-[#e8ded1] transition group-hover:bg-[#c84b31] group-hover:text-white group-hover:ring-[#c84b31]"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+          </span>
+        </div>
+      )}
     </Link>
   );
 }

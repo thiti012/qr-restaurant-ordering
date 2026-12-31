@@ -3,14 +3,14 @@
 :root {
   --bg-page: #faf7f2;
   --bg-surface: #ffffff;
-  --bg-subtle: #f3ece1;
-  --ink-primary: #1f1a17;
-  --ink-secondary: #685d54;
-  --accent-chili: #c84b31;
-  --accent-chili-hover: #ad3c24;
-  --accent-pandan: #2e6f40;
+  --bg-subtle: #f2ece2;
+  --ink-primary: #1e1a17;
+  --ink-secondary: #5f554c;
+  --accent-chili: #9e2a2b;
+  --accent-chili-hover: #7f2021;
+  --accent-pandan: #2d6a4f;
   --accent-saffron: #d9822b;
-  --border-warm: #e8ded1;
+  --border-warm: #e8dfd3;
 }
 
 @theme inline {
